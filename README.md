@@ -1,9 +1,5 @@
-# Create app
-npx create-react-app terrain-gen
-
 # Install dependencies
-cd terrain-gen
-npm install three @react-three/fiber
+npm install
 
 # Start development server
 npm run start
