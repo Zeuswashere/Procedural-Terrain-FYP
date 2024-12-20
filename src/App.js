@@ -5,27 +5,40 @@ import { OrbitControls } from '@react-three/drei';
 import { MOUSE } from 'three';
 import { FaCube, FaArrowUp, FaArrowDown, FaArrowsAlt, FaThLarge } from 'react-icons/fa';
 import { createNoise2D } from 'simplex-noise';
+import { makeNoise2D as openSimplex2D } from 'open-simplex-noise';
+import { Noise } from 'noisejs'; // Perlin from noisejs
 
 function DisplacedPlane({ width, height, widthSegments, heightSegments, noiseConfig }) {
   const meshRef = useRef();
-
+  
   const geometryArgs = [width, height, widthSegments, heightSegments];
-
+  
   const positions = useMemo(() => {
-    // Create a temporary plane geometry to retrieve initial vertex positions
     const tempGeo = new THREE.PlaneGeometry(...geometryArgs);
     const positionAttr = tempGeo.getAttribute('position');
     
-    // Create a 2D noise function
-    // Using Math.random for simplicity. For a deterministic seed, integrate a seeded RNG.
-    const noise2D = createNoise2D(Math.random);
+    const { amplitude, frequency, noiseType } = noiseConfig;
 
+    // Setup noise generators:
+    const simplex2D = createNoise2D(Math.random);
+    const openSimplex = openSimplex2D(Date.now());
+    const noise = new Noise(Math.random()); // Perlin noisejs instance
+
+    // For each vertex, use its actual coordinate:
     for (let i = 0; i < positionAttr.count; i++) {
-      const x = positionAttr.getX(i);
-      const y = positionAttr.getY(i);
+      const xCoord = positionAttr.getX(i); // world-space x
+      const yCoord = positionAttr.getY(i); // world-space y
 
-      // Apply noise-based displacement
-      const noiseValue = noise2D(x * noiseConfig.frequency, y * noiseConfig.frequency) * noiseConfig.amplitude;
+      let noiseValue = 0;
+      if (noiseType === 'simplex') {
+        noiseValue = simplex2D(xCoord * frequency, yCoord * frequency) * amplitude;
+      } else if (noiseType === 'perlin') {
+        // noisejs perlin2 returns values in [-1,1]
+        noiseValue = noise.perlin2(xCoord * frequency, yCoord * frequency) * amplitude;
+      } else if (noiseType === 'openSimplex') {
+        noiseValue = openSimplex(xCoord * frequency, yCoord * frequency) * amplitude;
+      }
+
       positionAttr.setZ(i, noiseValue);
     }
 
@@ -44,10 +57,14 @@ function DisplacedPlane({ width, height, widthSegments, heightSegments, noiseCon
   }, [positions]);
 
   return (
-    <mesh ref={meshRef} rotation={[-Math.PI / 2, 0, 0]}>
-      {/* widthSegments and heightSegments specify the subdivisions */}
+    <mesh
+      ref={meshRef}
+      rotation={[-Math.PI / 2, 0, 0]}
+      receiveShadow
+      castShadow
+    >
       <planeGeometry args={geometryArgs} />
-      <meshStandardMaterial color="lightgray" />
+      <meshStandardMaterial color="#ccc" side={THREE.DoubleSide} metalness={0} roughness={0.5} />
     </mesh>
   );
 }
@@ -56,7 +73,6 @@ function App() {
   const [showDisplacementMenu, setShowDisplacementMenu] = useState(false);
   const [showSubdivisionMenu, setShowSubdivisionMenu] = useState(false);
 
-  const [planePosition, setPlanePosition] = useState([0, 0, 0]);
   const [widthSegments, setWidthSegments] = useState(10);
   const [heightSegments, setHeightSegments] = useState(10);
 
@@ -64,6 +80,7 @@ function App() {
     seed: 'seed',
     amplitude: 0.5,
     frequency: 1.0,
+    noiseType: 'simplex'
   });
 
   const toggleDisplacementMenu = () => {
@@ -72,15 +89,6 @@ function App() {
 
   const toggleSubdivisionMenu = () => {
     setShowSubdivisionMenu(!showSubdivisionMenu);
-  };
-
-  const updateDisplacement = (axis, value) => {
-    const newPos = [...planePosition];
-    const parsedValue = parseFloat(value) || 0;
-    if (axis === 'x') newPos[0] = parsedValue;
-    if (axis === 'y') newPos[1] = parsedValue;
-    if (axis === 'z') newPos[2] = parsedValue;
-    setPlanePosition(newPos);
   };
 
   const updateNoiseConfig = (key, value) => {
@@ -121,19 +129,27 @@ function App() {
         <div style={{ marginBottom: '20px', cursor: 'pointer' }} onClick={toggleSubdivisionMenu}>
           <FaThLarge size={30} title="Subdivision" />
         </div>
-        {/* Icon for displacement adjustments */}
+        {/* Icon for noise adjustments */}
         <div style={{ marginBottom: '20px', cursor: 'pointer' }} onClick={toggleDisplacementMenu}>
-          <FaArrowsAlt size={30} title="Displacement" />
+          <FaArrowsAlt size={30} title="Noise Settings" />
         </div>
       </div>
 
       {/* Main 3D View Container */}
       <div style={{ flexGrow: 1, position: 'relative' }}>
-        <Canvas camera={{ position: [5, 5, 5], fov: 50 }}>
-          <ambientLight intensity={0.5} />
-          <pointLight position={[10, 10, 10]} />
+        <Canvas
+          shadowMap
+          camera={{ position: [5, 5, 5], fov: 50 }}
+        >
+          <color attach="background" args={['#202020']} />
+          <ambientLight intensity={0.3} />
+          <directionalLight
+            position={[10, 10, 5]}
+            intensity={0.8}
+            castShadow
+            shadow-camera-far={50}
+          />
 
-          {/* Displaced and subdivided plane */}
           <DisplacedPlane
             width={5}
             height={5}
@@ -190,12 +206,12 @@ function App() {
           </div>
         )}
 
-        {/* Displacement Menu (over canvas) */}
+        {/* Noise Settings Menu (over canvas) */}
         {showDisplacementMenu && (
           <div
             style={{
               position: 'absolute',
-              top: showSubdivisionMenu ? '220px' : '20px', // Adjust to avoid overlap
+              top: showSubdivisionMenu ? '220px' : '20px',
               left: '20px',
               backgroundColor: '#444',
               color: '#fff',
@@ -206,33 +222,18 @@ function App() {
               zIndex: 10
             }}
           >
-            <h4 style={{ margin: '0 0 10px' }}>Displacement</h4>
-            <div style={{ marginBottom: '10px' }}>
-              <label style={{ marginRight: '10px' }}>X Pos:</label>
-              <input
-                type="number"
-                value={planePosition[0]}
-                onChange={(e) => updateDisplacement('x', e.target.value)}
-              />
-            </div>
-            <div style={{ marginBottom: '10px' }}>
-              <label style={{ marginRight: '10px' }}>Y Pos:</label>
-              <input
-                type="number"
-                value={planePosition[1]}
-                onChange={(e) => updateDisplacement('y', e.target.value)}
-              />
-            </div>
-            <div style={{ marginBottom: '10px' }}>
-              <label style={{ marginRight: '10px' }}>Z Pos:</label>
-              <input
-                type="number"
-                value={planePosition[2]}
-                onChange={(e) => updateDisplacement('z', e.target.value)}
-              />
-            </div>
-            <hr style={{ margin: '10px 0' }} />
             <h4 style={{ margin: '0 0 10px' }}>Noise Settings</h4>
+            <div style={{ marginBottom: '10px' }}>
+              <label style={{ marginRight: '10px' }}>Algorithm:</label>
+              <select
+                value={noiseConfig.noiseType}
+                onChange={(e) => updateNoiseConfig('noiseType', e.target.value)}
+              >
+                <option value="simplex">Simplex</option>
+                <option value="perlin">Perlin</option>
+                <option value="openSimplex">OpenSimplex</option>
+              </select>
+            </div>
             <div style={{ marginBottom: '10px' }}>
               <label style={{ marginRight: '10px' }}>Seed:</label>
               <input
