@@ -1,4 +1,4 @@
-#Dependencies
+# Dependencies
 @react-three/fiber
 react-icons
 simplex-noise
