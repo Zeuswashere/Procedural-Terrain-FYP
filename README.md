@@ -6,6 +6,7 @@ perlin-noise
 open-simplex-noise
 @react-three/drei
 noisejs
+react-flow
 
 # Start development server
 npm run start
