@@ -313,6 +313,47 @@ function smoothPlaneGeometry(geometry, smoothFactor) {
   return geometry;
 }
 
+function addVertexColors(geometry, config = {}) {
+  const {
+    waterLevel = -0.2,
+    grassLevel = 0.1,
+    mountainLevel = 0.4,
+    peakLevel = 0.8,
+    waterColor = new THREE.Color(0x0077be),
+    sandColor = new THREE.Color(0xc2b280),
+    grassColor = new THREE.Color(0x567d46),
+    mountainColor = new THREE.Color(0x8b7355),
+    peakColor = new THREE.Color(0xffffff)
+  } = config;
+
+  const positions = geometry.getAttribute('position');
+  const colors = new Float32Array(positions.count * 3);
+  const colorAttribute = new THREE.BufferAttribute(colors, 3);
+
+  for (let i = 0; i < positions.count; i++) {
+    const height = positions.getZ(i);
+    let color = new THREE.Color();
+
+    if (height < waterLevel) {
+      color.copy(waterColor);
+    } else if (height < grassLevel) {
+      const t = (height - waterLevel) / (grassLevel - waterLevel);
+      color.lerpColors(sandColor, grassColor, t);
+    } else if (height < mountainLevel) {
+      const t = (height - grassLevel) / (mountainLevel - grassLevel);
+      color.lerpColors(grassColor, mountainColor, t);
+    } else {
+      const t = Math.min((height - mountainLevel) / (peakLevel - mountainLevel), 1);
+      color.lerpColors(mountainColor, peakColor, t);
+    }
+
+    colorAttribute.setXYZ(i, color.r, color.g, color.b);
+  }
+
+  geometry.setAttribute('color', colorAttribute);
+  return geometry;
+}
+
 /* ------------------------------------------------------------------
    4) Build geometry from node graph
 ------------------------------------------------------------------- */
@@ -321,7 +362,14 @@ function computeFinalGeometry(nodes, edges) {
   if (!outNode) return null;
 
   const visited = new Set();
-  return buildGeometryFromNode(outNode, nodes, edges, visited);
+  const finalGeometry = buildGeometryFromNode(outNode, nodes, edges, visited);
+  
+  if (finalGeometry) {
+    // Add vertex colors based on height
+    addVertexColors(finalGeometry);
+  }
+
+  return finalGeometry;
 }
 
 function buildGeometryFromNode(node, nodes, edges, visited) {
@@ -387,10 +435,10 @@ function Viewport({ nodes, edges }) {
             castShadow
           >
             <meshStandardMaterial
-              color="green"
+              vertexColors={true}
               side={THREE.DoubleSide}
               metalness={0}
-              roughness={0.5}
+              roughness={0.7}
             />
           </mesh>
         )}
