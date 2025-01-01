@@ -387,7 +387,7 @@ function Viewport({ nodes, edges }) {
             castShadow
           >
             <meshStandardMaterial
-              color="#ccc"
+              color="green"
               side={THREE.DoubleSide}
               metalness={0}
               roughness={0.5}
