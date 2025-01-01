@@ -4,6 +4,8 @@ import React, {
   useState,
   useEffect
 } from 'react';
+
+// Three & React Three Fiber
 import * as THREE from 'three';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
@@ -28,9 +30,67 @@ import ReactFlow, {
 import 'reactflow/dist/style.css';
 
 /* ------------------------------------------------------------------
-   1) Node Components for the Graph (Display Only)
+   Node Drawer Component
 ------------------------------------------------------------------- */
+function NodeDrawer({ isOpen, onAddNode, onClose }) {
+  if (!isOpen) return null;
 
+  const drawerStyle = {
+    position: 'absolute',
+    top: 50,
+    left: 50,
+    padding: 8,
+    background: '#222',
+    border: '1px solid #555',
+    borderRadius: 4,
+    zIndex: 999,
+    color: '#fff'
+  };
+
+  const buttonStyle = {
+    display: 'block',
+    width: '100%',
+    textAlign: 'left',
+    padding: '6px 12px',
+    background: 'none',
+    border: 'none',
+    color: '#fff',
+    cursor: 'pointer',
+    marginBottom: 4
+  };
+
+  // We only have 4 node types: Plane, Advanced Displacement, Smooth, Output
+  const nodeTypesAvailable = [
+    { type: 'planeNode', label: 'Plane Node' },
+    { type: 'advancedDisplacementNode', label: 'Advanced Displacement' },
+    { type: 'smoothNode', label: 'Smooth Node' },
+    { type: 'outputNode', label: 'Output Node' },
+  ];
+
+  return (
+    <div style={drawerStyle}>
+      <div style={{ marginBottom: 6 }}>
+        <strong>Add a Node</strong>
+      </div>
+      {nodeTypesAvailable.map((nt) => (
+        <button
+          key={nt.type}
+          style={buttonStyle}
+          onClick={() => {
+            onAddNode(nt.type);
+            onClose();
+          }}
+        >
+          {nt.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------
+   1) Node Components
+------------------------------------------------------------------- */
 const geometryHandleStyle = {
   background: '#2ecc71',
   width: 12,
@@ -42,26 +102,6 @@ function PlaneNode({ data }) {
   return (
     <div style={{ padding: 10, background: '#333', borderRadius: 5, minWidth: 120, color: '#fff' }}>
       <strong>{data.label}</strong>
-      <Handle
-        type="source"
-        position={Position.Right}
-        id="geometryOut"
-        style={{ ...geometryHandleStyle, top: '50%' }}
-      />
-    </div>
-  );
-}
-
-function DisplacementNode({ data }) {
-  return (
-    <div style={{ padding: 10, background: '#444', borderRadius: 5, minWidth: 120, color: '#fff' }}>
-      <strong>{data.label}</strong>
-      <Handle
-        type="target"
-        position={Position.Left}
-        id="geometryIn"
-        style={{ ...geometryHandleStyle, top: '50%' }}
-      />
       <Handle
         type="source"
         position={Position.Right}
@@ -131,7 +171,6 @@ function OutputNode({ data }) {
 ------------------------------------------------------------------- */
 const nodeTypes = {
   planeNode: PlaneNode,
-  displacementNode: DisplacementNode,
   advancedDisplacementNode: AdvancedDisplacementNode,
   smoothNode: SmoothNode,
   outputNode: OutputNode
@@ -140,7 +179,7 @@ const nodeTypes = {
 /* ------------------------------------------------------------------
    3) Noise & Geometry Helpers
 ------------------------------------------------------------------- */
-
+// PRNG
 function mulberry32(seed) {
   return function() {
     let t = (seed += 0x6D2B79F5);
@@ -150,50 +189,12 @@ function mulberry32(seed) {
   };
 }
 
-// Basic plane geometry
+// Plane geometry
 function createPlaneGeometry(width, height, widthSegments, heightSegments) {
   return new THREE.PlaneGeometry(width, height, widthSegments, heightSegments);
 }
 
-// Simple displacement node
-function displaceGeometry(geometry, { noiseType, amplitude, frequency, seed }) {
-  const seedValue = Number.isFinite(seed) ? seed : 0;
-  const rng = mulberry32(seedValue);
-  const simplex2D = createNoise2D(rng);
-  const openSimplex = openSimplex2D(seedValue);
-  const noise = new Noise(seedValue);
-
-  const tempGeo = geometry.clone();
-  const positionAttr = tempGeo.getAttribute('position');
-
-  for (let i = 0; i < positionAttr.count; i++) {
-    const xCoord = positionAttr.getX(i);
-    const yCoord = positionAttr.getY(i);
-
-    let noiseValue = 0;
-    switch (noiseType) {
-      case 'simplex':
-        noiseValue = simplex2D(xCoord * frequency, yCoord * frequency) * amplitude;
-        break;
-      case 'perlin':
-        noiseValue = noise.perlin2(xCoord * frequency, yCoord * frequency) * amplitude;
-        break;
-      case 'openSimplex':
-        noiseValue = openSimplex(xCoord * frequency, yCoord * frequency) * amplitude;
-        break;
-      default:
-        break;
-    }
-
-    positionAttr.setZ(i, noiseValue);
-  }
-
-  positionAttr.needsUpdate = true;
-  tempGeo.computeVertexNormals();
-  return tempGeo;
-}
-
-// Advanced displacement node
+// Advanced displacement
 function applyAdvancedDisplacement(geometry, data) {
   const {
     amplitude,
@@ -233,7 +234,9 @@ function applyAdvancedDisplacement(geometry, data) {
 
     let finalDisp = baseVal * effectiveAmplitude + ridgedVal * ridgedFactor * effectiveAmplitude;
 
+    // water-level logic
     if (finalDisp < waterLevel) {
+      // If below water, reflect it upwards
       finalDisp = waterLevel - Math.abs(finalDisp - waterLevel);
     }
 
@@ -259,7 +262,6 @@ function smoothPlaneGeometry(geometry, smoothFactor) {
   const rows = hSegs + 1;
 
   const position = geometry.getAttribute('position');
-  const vertexCount = position.count;
 
   // build zMap
   const zMap = [];
@@ -314,23 +316,35 @@ function smoothPlaneGeometry(geometry, smoothFactor) {
 }
 
 /* ------------------------------------------------------------------
-   4) Build geometry from node graph
+   4) Build geometry from node graph (with fallback if no output node)
 ------------------------------------------------------------------- */
 function computeFinalGeometry(nodes, edges) {
-  const outNode = nodes.find((n) => n.type === 'outputNode');
-  if (!outNode) return null;
+  let outNode = nodes.find((n) => n.type === 'outputNode');
+
+  // Fallback: If no output node, try the first node in the list
+  if (!outNode && nodes.length > 0) {
+    outNode = nodes[0];
+  }
+
+  if (!outNode) {
+    // no nodes at all
+    return null;
+  }
 
   const visited = new Set();
   return buildGeometryFromNode(outNode, nodes, edges, visited);
 }
 
 function buildGeometryFromNode(node, nodes, edges, visited) {
+  // Avoid infinite loops if cycles exist
   if (visited.has(node.id)) return null;
   visited.add(node.id);
 
+  // Find the edge that goes into this node’s "geometryIn"
   const incomingEdge = edges.find(
     (e) => e.target === node.id && e.targetHandle === 'geometryIn'
   );
+
   let inputGeometry = null;
 
   if (incomingEdge) {
@@ -345,12 +359,10 @@ function buildGeometryFromNode(node, nodes, edges, visited) {
       const { width, height, widthSegments, heightSegments } = node.data;
       return createPlaneGeometry(width, height, widthSegments, heightSegments);
     }
-    case 'displacementNode': {
-      if (!inputGeometry) return null;
-      const { noiseType, amplitude, frequency, seed } = node.data;
-      return displaceGeometry(inputGeometry, { noiseType, amplitude, frequency, seed });
-    }
     case 'advancedDisplacementNode': {
+      // If there's no input geometry, we can’t displace anything;
+      // optionally, we could start from a plane of default size,
+      // but here we'll just return null if there's no input
       if (!inputGeometry) return null;
       return applyAdvancedDisplacement(inputGeometry, node.data);
     }
@@ -361,6 +373,7 @@ function buildGeometryFromNode(node, nodes, edges, visited) {
       return smoothPlaneGeometry(clone, smoothFactor);
     }
     case 'outputNode':
+      // Return whatever geometry came in
       return inputGeometry;
     default:
       return null;
@@ -371,6 +384,7 @@ function buildGeometryFromNode(node, nodes, edges, visited) {
    5) 3D Viewport
 ------------------------------------------------------------------- */
 function Viewport({ nodes, edges }) {
+  // compute final geometry from node graph
   const finalGeometry = useMemo(() => computeFinalGeometry(nodes, edges), [nodes, edges]);
 
   return (
@@ -378,7 +392,12 @@ function Viewport({ nodes, edges }) {
       <Canvas shadowMap camera={{ position: [5, 5, 5], fov: 50 }}>
         <color attach="background" args={['#202020']} />
         <ambientLight intensity={0.3} />
-        <directionalLight position={[10, 10, 5]} intensity={0.8} castShadow shadow-camera-far={50} />
+        <directionalLight
+          position={[10, 10, 5]}
+          intensity={0.8}
+          castShadow
+          shadow-camera-far={50}
+        />
         {finalGeometry && (
           <mesh
             geometry={finalGeometry}
@@ -412,11 +431,6 @@ function Viewport({ nodes, edges }) {
 /* ------------------------------------------------------------------
    6) Inspector Subcomponents
 ------------------------------------------------------------------- */
-
-// PlaneInspector, DisplacementInspector, AdvancedDisplacementInspector
-// (with Mountains, Valleys, Canyons), SmoothInspector, OutputInspector
-// Same as previous, ensuring advanced parameters are included
-
 function PlaneInspector({ node, onChangeNodeData }) {
   const { label, width, height, widthSegments, heightSegments } = node.data;
 
@@ -492,89 +506,6 @@ function PlaneInspector({ node, onChangeNodeData }) {
           value={localHeightSeg}
           onChange={(e) => setLocalHeightSeg(e.target.value)}
           onBlur={commitHeightSeg}
-          onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
-        />
-      </div>
-    </div>
-  );
-}
-
-function DisplacementInspector({ node, onChangeNodeData }) {
-  const { label, noiseType, amplitude, frequency, seed } = node.data;
-
-  const [localNoiseType, setLocalNoiseType] = useState(noiseType);
-  const [localAmplitude, setLocalAmplitude] = useState(String(amplitude));
-  const [localFrequency, setLocalFrequency] = useState(String(frequency));
-  const [localSeed, setLocalSeed] = useState(String(seed));
-
-  useEffect(() => {
-    setLocalNoiseType(noiseType);
-    setLocalAmplitude(String(amplitude));
-    setLocalFrequency(String(frequency));
-    setLocalSeed(String(seed));
-  }, [noiseType, amplitude, frequency, seed]);
-
-  const commitAmplitude = useCallback(() => {
-    const val = parseFloat(localAmplitude);
-    onChangeNodeData(node.id, { amplitude: isNaN(val) ? 0.5 : val });
-  }, [localAmplitude, node.id, onChangeNodeData]);
-
-  const commitFrequency = useCallback(() => {
-    const val = parseFloat(localFrequency);
-    onChangeNodeData(node.id, { frequency: isNaN(val) ? 1.0 : val });
-  }, [localFrequency, node.id, onChangeNodeData]);
-
-  const commitSeed = useCallback(() => {
-    const val = parseInt(localSeed, 10);
-    onChangeNodeData(node.id, { seed: isNaN(val) ? 12345 : val });
-  }, [localSeed, node.id, onChangeNodeData]);
-
-  const commitNoiseType = useCallback(() => {
-    onChangeNodeData(node.id, { noiseType: localNoiseType });
-  }, [localNoiseType, onChangeNodeData, node.id]);
-
-  return (
-    <div style={{ padding: 10 }}>
-      <h3>{label}</h3>
-      <div>
-        <label>Noise Type:</label>
-        <select
-          value={localNoiseType}
-          onChange={(e) => setLocalNoiseType(e.target.value)}
-          onBlur={commitNoiseType}
-        >
-          <option value="simplex">Simplex</option>
-          <option value="perlin">Perlin</option>
-          <option value="openSimplex">Open Simplex</option>
-        </select>
-      </div>
-      <div>
-        <label>Amplitude:</label>
-        <input
-          type="text"
-          value={localAmplitude}
-          onChange={(e) => setLocalAmplitude(e.target.value)}
-          onBlur={commitAmplitude}
-          onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
-        />
-      </div>
-      <div>
-        <label>Frequency:</label>
-        <input
-          type="text"
-          value={localFrequency}
-          onChange={(e) => setLocalFrequency(e.target.value)}
-          onBlur={commitFrequency}
-          onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
-        />
-      </div>
-      <div>
-        <label>Seed:</label>
-        <input
-          type="text"
-          value={localSeed}
-          onChange={(e) => setLocalSeed(e.target.value)}
-          onBlur={commitSeed}
           onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
         />
       </div>
@@ -780,7 +711,6 @@ function AdvancedDisplacementInspector({ node, onChangeNodeData }) {
 
 function SmoothInspector({ node, onChangeNodeData }) {
   const { label, smoothFactor } = node.data;
-
   const [localFactor, setLocalFactor] = useState(String(smoothFactor));
 
   useEffect(() => {
@@ -804,7 +734,7 @@ function SmoothInspector({ node, onChangeNodeData }) {
         value={localFactor}
         onChange={(e) => setLocalFactor(e.target.value)}
         onBlur={commitFactor}
-        onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
+        onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
       />
     </div>
   );
@@ -827,8 +757,6 @@ function ParameterInspector({ node, onChangeNodeData }) {
   switch (node.type) {
     case 'planeNode':
       return <PlaneInspector node={node} onChangeNodeData={onChangeNodeData} />;
-    case 'displacementNode':
-      return <DisplacementInspector node={node} onChangeNodeData={onChangeNodeData} />;
     case 'advancedDisplacementNode':
       return <AdvancedDisplacementInspector node={node} onChangeNodeData={onChangeNodeData} />;
     case 'smoothNode':
@@ -841,7 +769,7 @@ function ParameterInspector({ node, onChangeNodeData }) {
 }
 
 /* ------------------------------------------------------------------
-   7) Main App with 2 columns, left column splits vertically 60/40
+   7) Main App: Node Drawer + Flow + 3D
 ------------------------------------------------------------------- */
 function NodeEditorApp() {
   const initialNodes = [
@@ -892,9 +820,27 @@ function NodeEditorApp() {
   ];
 
   const initialEdges = [
-    { id: 'e1-2', source: 'plane1', target: 'advDisplace1', sourceHandle: 'geometryOut', targetHandle: 'geometryIn' },
-    { id: 'e2-3', source: 'advDisplace1', target: 'smooth1', sourceHandle: 'geometryOut', targetHandle: 'geometryIn' },
-    { id: 'e3-4', source: 'smooth1', target: 'output1', sourceHandle: 'geometryOut', targetHandle: 'geometryIn' }
+    {
+      id: 'e1-2',
+      source: 'plane1',
+      target: 'advDisplace1',
+      sourceHandle: 'geometryOut',
+      targetHandle: 'geometryIn'
+    },
+    {
+      id: 'e2-3',
+      source: 'advDisplace1',
+      target: 'smooth1',
+      sourceHandle: 'geometryOut',
+      targetHandle: 'geometryIn'
+    },
+    {
+      id: 'e3-4',
+      source: 'smooth1',
+      target: 'output1',
+      sourceHandle: 'geometryOut',
+      targetHandle: 'geometryIn'
+    }
   ];
 
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
@@ -905,6 +851,9 @@ function NodeEditorApp() {
     () => nodes.find((n) => n.id === selectedNodeId),
     [nodes, selectedNodeId]
   );
+
+  // Drawer open/close state
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
   const onConnect = useCallback(
     (params) => setEdges((eds) => addEdge(params, eds)),
@@ -934,17 +883,104 @@ function NodeEditorApp() {
     }
   }, []);
 
+  // Press 'space' => toggle drawer, Press 'x' => delete selected node
+  useEffect(() => {
+    function handleKeyDown(e) {
+      const tag = document.activeElement?.tagName.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+      if (e.key === 'x' || e.key === 'X') {
+        if (selectedNodeId) {
+          setNodes((prev) => prev.filter((n) => n.id !== selectedNodeId));
+          setSelectedNodeId(null);
+        }
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        setIsDrawerOpen((prev) => !prev);
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedNodeId, setNodes]);
+
+  // Utility to generate unique IDs
+  const generateId = () => `node_${Math.random().toString(36).substr(2, 9)}`;
+
+  // Create a new node with defaults
+  const handleAddNode = (type) => {
+    const newId = generateId();
+    let newNode;
+
+    switch (type) {
+      case 'planeNode':
+        newNode = {
+          id: newId,
+          type: 'planeNode',
+          position: { x: 100, y: 150 },
+          data: {
+            label: 'Plane Node',
+            width: 5,
+            height: 5,
+            widthSegments: 40,
+            heightSegments: 40
+          }
+        };
+        break;
+
+      case 'advancedDisplacementNode':
+        newNode = {
+          id: newId,
+          type: 'advancedDisplacementNode',
+          position: { x: 300, y: 150 },
+          data: {
+            label: 'Advanced Displacement',
+            amplitude: 1.0,
+            frequency: 1.0,
+            ridgedFactor: 0.0,
+            waterLevel: 0.0,
+            useDomainWarp: false,
+            warpStrength: 0.5,
+            seed: 12345
+          }
+        };
+        break;
+
+      case 'smoothNode':
+        newNode = {
+          id: newId,
+          type: 'smoothNode',
+          position: { x: 550, y: 150 },
+          data: {
+            label: 'Smooth Node',
+            smoothFactor: 0.2
+          }
+        };
+        break;
+
+      case 'outputNode':
+        newNode = {
+          id: newId,
+          type: 'outputNode',
+          position: { x: 800, y: 150 },
+          data: {
+            label: 'Output Node'
+          }
+        };
+        break;
+
+      default:
+        return;
+    }
+
+    setNodes((prev) => [...prev, newNode]);
+  };
+
+  // For changing node data from the inspector
   const handleChangeNodeData = useCallback((nodeId, newData) => {
     setNodes((prev) =>
       prev.map((n) => {
         if (n.id === nodeId) {
-          return {
-            ...n,
-            data: {
-              ...n.data,
-              ...newData
-            }
-          };
+          return { ...n, data: { ...n.data, ...newData } };
         }
         return n;
       })
@@ -957,14 +993,21 @@ function NodeEditorApp() {
         width: '100vw',
         height: '100vh',
         display: 'grid',
-        gridTemplateColumns: '1fr 1fr' // Left half & right half
+        gridTemplateColumns: '1fr 1fr'
       }}
     >
-      {/* LEFT column: we do a 60/40 vertical split */}
+      {/* Node Drawer (Space to toggle) */}
+      <NodeDrawer
+        isOpen={isDrawerOpen}
+        onAddNode={handleAddNode}
+        onClose={() => setIsDrawerOpen(false)}
+      />
+
+      {/* Left Column: Flow + Inspector */}
       <div
         style={{
           display: 'grid',
-          gridTemplateRows: '60% 40%', // top row 60% height, bottom row 40%
+          gridTemplateRows: '60% 40%',
           height: '100%'
         }}
       >
@@ -988,13 +1031,16 @@ function NodeEditorApp() {
           </ReactFlow>
         </div>
 
-        {/* BOTTOM: Parameter Inspector (scrollable) */}
+        {/* BOTTOM: Parameter Inspector */}
         <div style={{ overflow: 'auto' }}>
-          <ParameterInspector node={selectedNode} onChangeNodeData={handleChangeNodeData} />
+          <ParameterInspector
+            node={selectedNode}
+            onChangeNodeData={handleChangeNodeData}
+          />
         </div>
       </div>
 
-      {/* RIGHT column: 3D Viewport */}
+      {/* RIGHT Column: 3D Viewport */}
       <div>
         <Viewport nodes={nodes} edges={edges} />
       </div>
