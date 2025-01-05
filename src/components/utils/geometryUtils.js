@@ -110,42 +110,99 @@ export function computeFinalGeometry(nodes, edges) {
   return finalGeometry;
 }
 
-
 export function addVertexColors(geometry, config = {}) {
   const {
-    waterLevel = -0.2,
-    grassLevel = 0.1,
-    mountainLevel = 0.4,
-    peakLevel = 0.8,
-    waterColor = new THREE.Color(0x0077be),
-    sandColor = new THREE.Color(0xc2b280),
-    grassColor = new THREE.Color(0x567d46),
-    mountainColor = new THREE.Color(0x8b7355),
-    peakColor = new THREE.Color(0xffffff)
+    waterLevel = -0.5,     // Match the water level from Advanced Displacement
+    grassLevel = 0.0,    
+    mountainBaseLevel = 0.15,  
+    mountainLevel = 0.35,     
+    peakLevel = 0.55,        
+    slopeLowThreshold = 0.2,
+    slopeHighThreshold = 0.8,
+    waterColor = new THREE.Color(0x0077be),     // Bright blue water
+    grassColor = new THREE.Color(0x7CFC00),     // LawnGreen
+    mountainBaseColor = new THREE.Color(0xDEB887),
+    mountainMiddleColor = new THREE.Color(0xE3B778),
+    peakColor = new THREE.Color(0xFFFFFF),      
+    steepColor = new THREE.Color(0xBEB2A4),     
+    snowLineHeight = 0.7     
   } = config;
 
+  geometry.computeVertexNormals();
   const positions = geometry.getAttribute('position');
+  const normals = geometry.getAttribute('normal');
   const colors = new Float32Array(positions.count * 3);
   const colorAttribute = new THREE.BufferAttribute(colors, 3);
 
+  // Calculate height range and slopes
+  let minHeight = Infinity;
+  let maxHeight = -Infinity;
+  const slopes = new Float32Array(positions.count);
+  const up = new THREE.Vector3(0, 0, 1);
+
   for (let i = 0; i < positions.count; i++) {
     const height = positions.getZ(i);
-    let color = new THREE.Color();
+    minHeight = Math.min(minHeight, height);
+    maxHeight = Math.max(maxHeight, height);
+    
+    const normal = new THREE.Vector3(
+      normals.getX(i),
+      normals.getY(i),
+      normals.getZ(i)
+    );
+    slopes[i] = Math.acos(Math.abs(normal.dot(up)));
+  }
+  const heightRange = maxHeight - minHeight;
 
-    if (height < waterLevel) {
-      color.copy(waterColor);
-    } else if (height < grassLevel) {
-      const t = (height - waterLevel) / (grassLevel - waterLevel);
-      color.lerpColors(sandColor, grassColor, t);
-    } else if (height < mountainLevel) {
-      const t = (height - grassLevel) / (mountainLevel - grassLevel);
-      color.lerpColors(grassColor, mountainColor, t);
+  // Calculate absolute water level
+  const absoluteWaterLevel = waterLevel * Math.abs(maxHeight - minHeight) + minHeight;
+
+  for (let i = 0; i < positions.count; i++) {
+    const rawHeight = positions.getZ(i);
+    const height = (rawHeight - minHeight) / heightRange;
+    const slope = slopes[i];
+
+    // Base color based on height
+    let baseColor = new THREE.Color();
+    
+    // Check against raw height for water level
+    if (rawHeight <= absoluteWaterLevel) {
+      baseColor.copy(waterColor);
+    } else if (height < grassLevel && slope < slopeLowThreshold) {
+      baseColor.copy(grassColor);
     } else {
-      const t = Math.min((height - mountainLevel) / (peakLevel - mountainLevel), 1);
-      color.lerpColors(mountainColor, peakColor, t);
+      // Rest of the coloring logic remains the same
+      if (slope > slopeLowThreshold) {
+        const slopeT = Math.min((slope - slopeLowThreshold) / (slopeHighThreshold - slopeLowThreshold), 1);
+        baseColor.lerpColors(mountainBaseColor, mountainMiddleColor, slopeT * 0.5);
+      } else {
+        const t = (height - grassLevel) / (mountainBaseLevel - grassLevel);
+        baseColor.lerpColors(grassColor, mountainBaseColor, t);
+      }
+      
+      if (height > mountainLevel) {
+        const t = Math.min((height - mountainLevel) / (peakLevel - mountainLevel), 1);
+        baseColor.lerpColors(mountainMiddleColor, peakColor, t);
+      }
     }
 
-    colorAttribute.setXYZ(i, color.r, color.g, color.b);
+    let finalColor = baseColor;
+
+    // Apply slope influence only for non-water areas
+    if (rawHeight > absoluteWaterLevel && slope > slopeLowThreshold) {
+      const slopeFactor = Math.min((slope - slopeLowThreshold) / (slopeHighThreshold - slopeLowThreshold), 1);
+      finalColor = new THREE.Color();
+      finalColor.lerpColors(baseColor, mountainBaseColor, slopeFactor * 0.4);
+    }
+
+    // Apply snow only above water
+    if (rawHeight > absoluteWaterLevel && height > snowLineHeight && slope < slopeLowThreshold * 1.5) {
+      const snowFactor = Math.min((height - snowLineHeight) / (1 - snowLineHeight), 1)
+        * Math.pow(1 - slope / (slopeLowThreshold * 1.5), 2);
+      finalColor.lerp(peakColor, snowFactor);
+    }
+
+    colorAttribute.setXYZ(i, finalColor.r, finalColor.g, finalColor.b);
   }
 
   geometry.setAttribute('color', colorAttribute);
