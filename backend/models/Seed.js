@@ -1,9 +1,19 @@
 const mongoose = require('mongoose');
 
-const SeedSchema = new mongoose.Schema({
-  userId: { type: String, required: true, unique: true },
-  seed: { type: Number, required: true, default: 12345 },
-  timestamp: { type: Date, default: Date.now },
-});
+const seedSchema = new mongoose.Schema(
+  {
+    index: {
+      type: Number,
+      required: true,
+    },
+    seed: {
+      type: Number,
+      required: true,
+    },
+  },
+  {
+    collection: 'Seed', // <-- Force Mongoose to use the "Seed" collection
+  }
+);
 
-module.exports = mongoose.model('Seed', SeedSchema);
+module.exports = mongoose.model('SeedModel', seedSchema);
