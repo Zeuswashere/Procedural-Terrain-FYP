@@ -1,14 +1,11 @@
-import PlaneNode from './PlaneNode.jsx';
-import AdvancedDisplacementNode from './AdvancedDisplacementNode.jsx';
-import SmoothNode from './SmoothNode.jsx';
-import OutputNode from './OutputNode.jsx';
+import PlaneNode from './PlaneNode';
+import AdvancedDisplacementNode from './AdvancedDisplacementNode';
+import SmoothNode from './SmoothNode';
+import OutputNode from './OutputNode';
 
-const NodeTypes = {
+export default {
   planeNode: PlaneNode,
   advancedDisplacementNode: AdvancedDisplacementNode,
   smoothNode: SmoothNode,
   outputNode: OutputNode,
 };
-console.log({ PlaneNode, AdvancedDisplacementNode, SmoothNode, OutputNode });
-
-export default NodeTypes;
