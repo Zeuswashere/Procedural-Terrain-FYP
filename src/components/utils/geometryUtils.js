@@ -16,9 +16,18 @@ export function applyAdvancedDisplacement(geometry, data) {
     octaves = 4,
     ridged = false,
     waterLevel = 0,
+    seed = 12345, // Use the seed from the node's data
   } = data;
 
-  const noise2D = createNoise2D();
+  // Create a custom random number generator based on the seed
+  const random = (seed) => {
+    let x = Math.sin(seed) * 10000;
+    return x - Math.floor(x);
+  };
+
+  // Initialize the noise generator with the custom RNG
+  const noise2D = createNoise2D(() => random(seed));
+
   const positionAttr = geometry.attributes.position;
 
   for (let i = 0; i < positionAttr.count; i++) {

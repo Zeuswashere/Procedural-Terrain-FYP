@@ -4,14 +4,23 @@ const AdvancedDisplacementInspector = ({ node, onChangeNodeData }) => {
   // Ensure node exists to prevent early return issues
   const defaultData = {
     label: 'Advanced Displacement',
-    amplitude: 1.0,
-    frequency: 1.0,
-    ridgedFactor: 0.0,
-    waterLevel: 0.0,
-    useDomainWarp: false,
-    warpStrength: 0.5,
-    seed: 12345,
-  };
+    amplitude: 10,
+    frequency: 1,
+    lacunarity: 2.0,
+    gain: 0.5,
+    octaves: 4,
+    ridged: false,
+    waterLevel: 0,
+    seed: 12345, // Set the seed value
+    onChange: (newData) => {
+      // Update the node's data in the state
+      setNodes((nds) =>
+        nds.map((node) =>
+          node.id === newNode.id ? { ...node, data: { ...node.data, ...newData } } : node
+        )
+      );
+  },
+};
 
   const data = node?.data || defaultData;
 

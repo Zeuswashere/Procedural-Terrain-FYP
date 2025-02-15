@@ -66,6 +66,14 @@ export default function AdvancedDisplacementNode({ data }) {
           onChange={(e) => data.onChange({ ...data, ridged: e.target.checked })}
         />
       </div>
+      <div>
+        <label>Seed: {data.seed}</label>
+        <input
+          type="number"
+          value={data.seed}
+          onChange={(e) => data.onChange({ ...data, seed: parseInt(e.target.value) })}
+        />
+      </div>
       <Handle
         type="target"
         position={Position.Left}
