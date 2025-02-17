@@ -25,7 +25,10 @@ function NodeEditorApp() {
       label: 'Advanced Displacement',
       amplitude: 1.0,
       frequency: 1.0,
-      ridgedFactor: 0.0,
+      lacunarity: 2.0,
+      gain: 0.5,
+      octaves: 4,
+      ridged: false,
       waterLevel: 0.0,
       useDomainWarp: false,
       warpStrength: 0.5,
@@ -51,7 +54,17 @@ function NodeEditorApp() {
       id: 'advDisplace1',
       type: 'advancedDisplacementNode',
       position: { x: 300, y: 50 },
-      data: { ...defaultNodeConfig.advancedDisplacementNode },
+      data: {
+        ...defaultNodeConfig.advancedDisplacementNode,
+        onChange: (newData) => {
+          // Update the node's data in the state
+          setNodes((nds) =>
+            nds.map((node) =>
+              node.id === 'advDisplace1' ? { ...node, data: { ...node.data, ...newData } } : node
+            )
+          );
+        },
+      },
     },
   ];
 
@@ -125,7 +138,17 @@ function NodeEditorApp() {
       id: newId,
       type,
       position: { x: Math.random() * 400, y: Math.random() * 400 },
-      data: { ...defaultNodeConfig[type] },
+      data: {
+        ...defaultNodeConfig[type],
+        onChange: (newData) => {
+          // Update the node's data in the state
+          setNodes((nds) =>
+            nds.map((node) =>
+              node.id === newId ? { ...node, data: { ...node.data, ...newData } } : node
+            )
+          );
+        },
+      },
     };
     setNodes((prev) => [...prev, newNode]);
     setPopupPosition(null); // Close popup after adding a node
@@ -270,7 +293,7 @@ function NodeEditorApp() {
             <Background variant="dots" gap={16} size={0.5} />
           </ReactFlow>
         </div>
-        <div style={{ overflow: 'auto', padding: '10px', background: '#FAF9F6' }}>
+        <div style={{ overflow: 'auto', padding: '10px', background: '#111' }}>
           <ParameterInspector
             node={selectedNode}
             onChangeNodeData={handleChangeNodeData}
