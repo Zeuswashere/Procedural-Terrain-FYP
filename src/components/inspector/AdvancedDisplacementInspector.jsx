@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 
 const AdvancedDisplacementInspector = ({ node, onChangeNodeData }) => {
-  // Ensure node exists to prevent early return issues
   const defaultData = {
     label: 'Advanced Displacement',
     amplitude: 10,
@@ -11,7 +10,12 @@ const AdvancedDisplacementInspector = ({ node, onChangeNodeData }) => {
     octaves: 4,
     ridged: false,
     waterLevel: 0,
-    seed: 12345, // Set the seed value
+    seed: 12345,
+    useDomainWarp: false,
+    warpStrength: 0.5,
+    applyErosion: false,
+    erosionIterations: 10,
+    erosionFactor: 0.1,
     onChange: (newData) => {
       // Update the node's data in the state
       setNodes((nds) =>
@@ -19,34 +23,37 @@ const AdvancedDisplacementInspector = ({ node, onChangeNodeData }) => {
           node.id === newNode.id ? { ...node, data: { ...node.data, ...newData } } : node
         )
       );
-  },
-};
+    },
+  };
 
   const data = node?.data || defaultData;
 
-  // Define all states
   const [localAmplitude, setLocalAmplitude] = useState(String(data.amplitude));
   const [localFrequency, setLocalFrequency] = useState(String(data.frequency));
-  const [localRidged, setLocalRidged] = useState(String(data.ridgedFactor));
+  const [localRidged, setLocalRidged] = useState(String(data.ridged));
   const [localWaterLevel, setLocalWaterLevel] = useState(String(data.waterLevel));
   const [localUseWarp, setLocalUseWarp] = useState(data.useDomainWarp);
   const [localWarpStrength, setLocalWarpStrength] = useState(String(data.warpStrength));
   const [localSeed, setLocalSeed] = useState(String(data.seed));
+  const [localApplyErosion, setLocalApplyErosion] = useState(data.applyErosion);
+  const [localErosionIterations, setLocalErosionIterations] = useState(String(data.erosionIterations));
+  const [localErosionFactor, setLocalErosionFactor] = useState(String(data.erosionFactor));
 
-  // Synchronize states with node data
   useEffect(() => {
     if (node?.data) {
       setLocalAmplitude(String(node.data.amplitude));
       setLocalFrequency(String(node.data.frequency));
-      setLocalRidged(String(node.data.ridgedFactor));
+      setLocalRidged(String(node.data.ridged));
       setLocalWaterLevel(String(node.data.waterLevel));
       setLocalUseWarp(node.data.useDomainWarp);
       setLocalWarpStrength(String(node.data.warpStrength));
       setLocalSeed(String(node.data.seed));
+      setLocalApplyErosion(node.data.applyErosion);
+      setLocalErosionIterations(String(node.data.erosionIterations));
+      setLocalErosionFactor(String(node.data.erosionFactor));
     }
   }, [node]);
 
-  // Define callbacks to commit changes
   const commitAmplitude = useCallback(() => {
     const value = parseFloat(localAmplitude);
     onChangeNodeData(node.id, { amplitude: isNaN(value) ? 1.0 : value });
@@ -58,8 +65,8 @@ const AdvancedDisplacementInspector = ({ node, onChangeNodeData }) => {
   }, [localFrequency, node?.id, onChangeNodeData]);
 
   const commitRidged = useCallback(() => {
-    const value = parseFloat(localRidged);
-    onChangeNodeData(node.id, { ridgedFactor: isNaN(value) ? 0.0 : value });
+    const value = localRidged === 'true' || localRidged === true;
+    onChangeNodeData(node.id, { ridged: value });
   }, [localRidged, node?.id, onChangeNodeData]);
 
   const commitWaterLevel = useCallback(() => {
@@ -81,7 +88,20 @@ const AdvancedDisplacementInspector = ({ node, onChangeNodeData }) => {
     onChangeNodeData(node.id, { seed: isNaN(value) ? 12345 : value });
   }, [localSeed, node?.id, onChangeNodeData]);
 
-  // Render UI
+  const commitApplyErosion = useCallback(() => {
+    onChangeNodeData(node.id, { applyErosion: localApplyErosion });
+  }, [localApplyErosion, node?.id, onChangeNodeData]);
+
+  const commitErosionIterations = useCallback(() => {
+    const value = parseInt(localErosionIterations, 10);
+    onChangeNodeData(node.id, { erosionIterations: isNaN(value) ? 10 : value });
+  }, [localErosionIterations, node?.id, onChangeNodeData]);
+
+  const commitErosionFactor = useCallback(() => {
+    const value = parseFloat(localErosionFactor);
+    onChangeNodeData(node.id, { erosionFactor: isNaN(value) ? 0.1 : value });
+  }, [localErosionFactor, node?.id, onChangeNodeData]);
+
   if (!node) {
     return <div>No node selected</div>;
   }
@@ -108,7 +128,7 @@ const AdvancedDisplacementInspector = ({ node, onChangeNodeData }) => {
         />
       </div>
       <div>
-        <label>Ridged Factor:</label>
+        <label>Ridged Noise (true/false):</label>
         <input
           type="text"
           value={localRidged}
@@ -154,6 +174,37 @@ const AdvancedDisplacementInspector = ({ node, onChangeNodeData }) => {
           onBlur={commitSeed}
         />
       </div>
+      <div>
+        <label>Apply Erosion:</label>
+        <input
+          type="checkbox"
+          checked={localApplyErosion}
+          onChange={(e) => setLocalApplyErosion(e.target.checked)}
+          onBlur={commitApplyErosion}
+        />
+      </div>
+      {localApplyErosion && (
+        <>
+          <div>
+            <label>Erosion Iterations:</label>
+            <input
+              type="text"
+              value={localErosionIterations}
+              onChange={(e) => setLocalErosionIterations(e.target.value)}
+              onBlur={commitErosionIterations}
+            />
+          </div>
+          <div>
+            <label>Erosion Factor:</label>
+            <input
+              type="text"
+              value={localErosionFactor}
+              onChange={(e) => setLocalErosionFactor(e.target.value)}
+              onBlur={commitErosionFactor}
+            />
+          </div>
+        </>
+      )}
     </div>
   );
 };
