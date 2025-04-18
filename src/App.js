@@ -1,10 +1,16 @@
 import React, { useState, useMemo, useCallback } from 'react';
+import { useRef } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
 
+
+
+
+
 function TerrainGenerator() {
+  
   const [params, setParams] = useState({
     // Terrain parameters
     width: 10,
@@ -20,6 +26,8 @@ function TerrainGenerator() {
     ridged: false,
     ridgedOffset: 1.0,
     waterLevel: 0,
+    minHeight: 0,
+    maxHeight: 5,
     
     // Domain warp
     useDomainWarp: false,
@@ -47,12 +55,255 @@ function TerrainGenerator() {
     
     // Material
     materialColor: '#888888',
-    wireframe: false
+    wireframe: false,
+
+    enableRocks: true,
+    maxRocksPerSquareMeter: 30,
+
+    rockBaseHue: 5,
+    rockColorVariation: 20,
+    rockMinSaturation: 10,
+    rockMaxSaturation: 30,
+
+    rockSize: 0.4,
+    rockRoughness: 0.7,
+    rockMetalness: 0.3,
+    rockEmissive: 0.1,
   });
 
   // Memoized noise function
   const noise2D = useMemo(() => createNoise2D(() => Math.sin(params.seed)), [params.seed]);
-
+  /*
+  function Rock({ position, rotation, scale }) {
+    const geometry = useMemo(() => {
+      const geom = new THREE.SphereGeometry(0.4, 16, 16); // Increased size and resolution
+      const positions = geom.attributes.position.array;
+      for(let i = 0; i < positions.length; i += 3) {
+        const noise = Math.random() * 0.8 - 0.4; // Increased variation
+        positions[i] *= (1 + noise);
+        positions[i + 1] *= (1 + noise);
+        positions[i + 2] *= (1 + noise);
+      }
+      geom.computeVertexNormals();
+      return geom;
+    }, []);
+  
+    const rockColor = useMemo(() => {
+      const baseHue = Math.random() * 0.1 + 0.05;
+      const saturation = Math.random() * 0.2 + 0.1;
+      const lightness = Math.random() * 0.2 + 0.4;
+      return `hsl(${baseHue * 360}, ${saturation * 100}%, ${lightness * 100}%)`;
+    }, []);
+  
+    return (
+      <mesh 
+        position={position} 
+        rotation={rotation} 
+        scale={scale}
+        castShadow
+        receiveShadow
+      >
+        <meshStandardMaterial 
+          color={rockColor}
+          roughness={0.7} // More visible in shadows
+          metalness={0.3} // More reflective
+          emissive={rockColor} // Add subtle glow
+          emissiveIntensity={0.1} // Control glow intensity
+        />
+      </mesh>
+    );
+  }*/
+    function Rock({ position, rotation, scale }) {
+      const geometry = useMemo(() => {
+        // Start with a base icosahedron for better rock shape
+        const geom = new THREE.IcosahedronGeometry(0.5, 2);
+        
+        // Apply moderate noise to vertices
+        const pos = geom.attributes.position;
+        const originalPositions = pos.array.slice(); // Copy original positions
+        
+        for (let i = 0; i < pos.count; i++) {
+          const strength = 0.3; // Reduced from 0.8 to prevent collapse
+          const nx = originalPositions[i * 3] * (1 + (Math.random() * strength - strength/2));
+          const ny = originalPositions[i * 3 + 1] * (1 + (Math.random() * strength - strength/2));
+          const nz = originalPositions[i * 3 + 2] * (1 + (Math.random() * strength - strength/2));
+          
+          pos.setXYZ(i, nx, ny, nz);
+        }
+        
+        geom.computeVertexNormals();
+        return geom;
+      }, []);
+    
+      // Simplified color generation
+      const rockColor = useMemo(() => {
+        const hue = params.rockBaseHue/360 + (Math.random() * params.rockColorVariation/360);
+        const saturation = (params.rockMinSaturation + Math.random() * 
+                           (params.rockMaxSaturation - params.rockMinSaturation))/100;
+        const lightness = 0.4 + Math.random() * 0.2;
+        return new THREE.Color().setHSL(hue, saturation, lightness);
+      }, [params]);
+    
+      return (
+        <mesh
+          position={position}
+          rotation={rotation}
+          scale={scale}
+          castShadow
+          receiveShadow
+          renderOrder={1} // Ensure rocks render above terrain
+        >
+          <bufferGeometry attach="geometry" {...geometry} />
+          <meshStandardMaterial
+            color={rockColor}
+            roughness={params.rockRoughness}
+            metalness={params.rockMetalness}
+            emissive={rockColor}
+            emissiveIntensity={params.rockEmissive}
+            flatShading={true}
+          />
+        </mesh>
+      );
+    }
+  
+    function RockScatter({ terrainGeometry }) {
+      const rocks = useMemo(() => {
+        const width = params.widthSegments + 1;
+        const height = params.heightSegments + 1;
+        const positions = terrainGeometry.attributes.position.array;
+        const rockCount = Math.floor((params.width * params.height * params.maxRocksPerSquareMeter) / 100);
+    
+        // Height map calculation
+        const heightMap = [];
+        for (let y = 0; y < height; y++) {
+          heightMap[y] = [];
+          for (let x = 0; x < width; x++) {
+            const idx = (y * width + x) * 3;
+            heightMap[y][x] = positions[idx + 2];
+          }
+        }
+    
+        // Slope map calculation
+        const slopeMap = Array(height).fill().map(() => Array(width).fill(0));
+        for (let y = 1; y < height - 1; y++) {
+          for (let x = 1; x < width - 1; x++) {
+            const dx = (heightMap[y][x+1] - heightMap[y][x-1]) / 2;
+            const dy = (heightMap[y+1][x] - heightMap[y-1][x]) / 2;
+            slopeMap[y][x] = Math.sqrt(dx*dx + dy*dy);
+          }
+        }
+    
+        const scatteredRocks = [];
+        const placedPositions = new Set();
+    
+        for (let i = 0; i < rockCount * 3; i++) {
+          const x = Math.floor(Math.random() * (width - 4)) + 2;
+          const y = Math.floor(Math.random() * (height - 4)) + 2;
+          const idx = (y * width + x) * 3;
+    
+          if (placedPositions.has(`${x},${y}`)) continue;
+    
+          const currentHeight = positions[idx + 2];
+          
+          // Only place rocks near water level (mountain bases)
+          const heightThreshold = 0.1; // How close to water level
+          if (Math.abs(currentHeight - params.waterLevel) > heightThreshold) continue;
+    
+          // Check if this is a mountain base (has higher neighbors)
+          let higherNeighbors = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              if (dx === 0 && dy === 0) continue;
+              const nIdx = ((y + dy) * width + (x + dx)) * 3;
+              if (positions[nIdx + 2] > currentHeight * 1.1) higherNeighbors++;
+            }
+          }
+    
+          if (higherNeighbors >= 2) {
+            placedPositions.add(`${x},${y}`);
+            scatteredRocks.push({
+              position: [
+                positions[idx],
+                positions[idx + 2] + 0.05, // Slightly above surface
+                -positions[idx + 1]
+              ],
+              rotation: [
+                Math.random() * Math.PI * 2,
+                Math.random() * Math.PI * 2,
+                Math.random() * Math.PI * 2
+              ],
+              scale: [
+                params.rockSize * (0.7 + Math.random() * 0.6),
+                params.rockSize * (0.5 + Math.random() * 0.5),
+                params.rockSize * (0.7 + Math.random() * 0.6)
+              ]
+            });
+    
+            if (scatteredRocks.length >= rockCount) break;
+          }
+        }
+    
+        return scatteredRocks;
+      }, [terrainGeometry, params]);
+    
+      const rockGeometry = useMemo(() => {
+        const geom = new THREE.OctahedronGeometry(0.5, 0);
+        const pos = geom.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const strength = 0.2;
+          pos.setX(i, pos.getX(i) * (1 + (Math.random() * strength - strength/2)));
+          pos.setY(i, pos.getY(i) * (1 + (Math.random() * strength - strength/2)));
+          pos.setZ(i, pos.getZ(i) * (1 + (Math.random() * strength - strength/2)));
+        }
+        geom.computeVertexNormals();
+        return geom;
+      }, []);
+    
+      const rockMaterial = useMemo(() => {
+        return new THREE.MeshStandardMaterial({
+          roughness: params.rockRoughness,
+          metalness: params.rockMetalness,
+          flatShading: true,
+          color: new THREE.Color().setHSL(
+            params.rockBaseHue/360,
+            (params.rockMinSaturation + params.rockMaxSaturation)/200,
+            0.3 + Math.random() * 0.2
+          )
+        });
+      }, [params]);
+    
+      return (
+        <group>
+          {rocks.map((rock, i) => {
+            const hue = params.rockBaseHue/360 + (Math.random() * params.rockColorVariation/360);
+            const saturation = (params.rockMinSaturation + Math.random() * 
+                              (params.rockMaxSaturation - params.rockMinSaturation))/100;
+            const lightness = 0.3 + Math.random() * 0.2;
+            const color = new THREE.Color().setHSL(hue, saturation, lightness);
+    
+            return (
+              <mesh
+                key={i}
+                geometry={rockGeometry}
+                position={rock.position}
+                rotation={rock.rotation}
+                scale={rock.scale}
+                castShadow
+                receiveShadow
+              >
+                <primitive 
+                  object={rockMaterial.clone()} 
+                  attach="material" 
+                  color={color}
+                  emissive={color}
+                  emissiveIntensity={params.rockEmissive}
+                />
+              </mesh>
+            );
+          })}
+        </group>
+      );
+    }
   const generateTerrain = useCallback(() => {
     const geometry = new THREE.PlaneGeometry(
       params.width,
@@ -114,6 +365,11 @@ function TerrainGenerator() {
       }
       
       positions[i * 3 + 2] = Math.max(noiseValue / amplitudeSum * params.amplitude, params.waterLevel);
+      positions[i * 3 + 2] = Math.max(
+        noiseValue / amplitudeSum * params.amplitude,
+        params.minHeight
+      );
+    
     }
 
     // Improved erosion
@@ -207,6 +463,7 @@ function TerrainGenerator() {
             avg, 
             params.smoothFactor
           );
+          
         }
         
         positions.set(tempPositions);
@@ -243,6 +500,24 @@ function TerrainGenerator() {
         {/* Base Terrain */}
         <div style={{ marginBottom: '25px' }}>
           <h3 style={{ color: '#9cdcfe', borderBottom: '1px solid #333', paddingBottom: '5px' }}>Base Terrain</h3>
+          <ParameterControl 
+  label="Minimum Height" 
+  type="range" 
+  min="0" 
+  max="1" 
+  step="0.1" 
+  value={params.minHeight}
+  onChange={v => handleParamChange('minHeight', +v)}
+/>
+<ParameterControl 
+  label="Maximum Height" 
+  type="range" 
+  min="1" 
+  max="5" 
+  step="0.1" 
+  value={params.maxHeight}
+  onChange={v => handleParamChange('maxHeight', +v)}
+/>
           <ParameterControl label="Width" type="range" min="1" max="20" step="0.1" value={params.width} onChange={v => handleParamChange('width', +v)} />
           <ParameterControl label="Height" type="range" min="1" max="20" step="0.1" value={params.height} onChange={v => handleParamChange('height', +v)} />
           <ParameterControl label="Segments" type="number" min="4" max="128" value={params.widthSegments} onChange={v => {
@@ -325,6 +600,97 @@ function TerrainGenerator() {
           <ParameterControl label="Color" type="color" value={params.materialColor} onChange={v => handleParamChange('materialColor', v)} />
           <ParameterControl label="Wireframe" type="checkbox" value={params.wireframe} onChange={v => handleParamChange('wireframe', v)} />
         </div>
+        <div>
+        <h3 style={{ color: '#9cdcfe', borderBottom: '1px solid #333', paddingBottom: '5px' }}>Rocks</h3>
+          <ParameterControl 
+            label="Enable Rocks" 
+            type="checkbox" 
+            value={params.enableRocks}
+            onChange={v => handleParamChange('enableRocks', v)} 
+          />
+          <ParameterControl 
+            label="Max Rocks per Square Meter" 
+            type="number"
+            min="1"
+            max="100"
+            value={params.maxRocksPerSquareMeter}
+            onChange={v => handleParamChange('maxRocksPerSquareMeter', +v)}
+          />
+        </div>
+        <h3 style={{ color: '#9cdcfe', borderBottom: '1px solid #333', paddingBottom: '5px' }}>Rock Colors</h3>
+  <ParameterControl 
+    label="Base Hue" 
+    type="range" 
+    min="0" 
+    max="10" 
+    step="1" 
+    value={params.rockBaseHue}
+    onChange={v => handleParamChange('rockBaseHue', +v)}
+  />
+  <ParameterControl 
+    label="Color Variation" 
+    type="range" 
+    min="0" 
+    max="100" 
+    step="1" 
+    value={params.rockColorVariation}
+    onChange={v => handleParamChange('rockColorVariation', +v)}
+  />
+  <ParameterControl 
+    label="Min Saturation" 
+    type="range" 
+    min="0" 
+    max="100" 
+    step="1" 
+    value={params.rockMinSaturation}
+    onChange={v => handleParamChange('rockMinSaturation', +v)}
+  />
+  <ParameterControl 
+    label="Max Saturation" 
+    type="range" 
+    min="0" 
+    max="100" 
+    step="1" 
+    value={params.rockMaxSaturation}
+    onChange={v => handleParamChange('rockMaxSaturation', +v)}
+  />
+  <h3 style={{ color: '#9cdcfe', borderBottom: '1px solid #333', paddingBottom: '5px' }}>Rock Visibility</h3>
+  <ParameterControl 
+    label="Rock Size" 
+    type="range" 
+    min="0.1" 
+    max="1.0" 
+    step="0.1" 
+    value={params.rockSize}
+    onChange={v => handleParamChange('rockSize', +v)}
+  />
+  <ParameterControl 
+    label="Material Roughness" 
+    type="range" 
+    min="0" 
+    max="1" 
+    step="0.1" 
+    value={params.rockRoughness}
+    onChange={v => handleParamChange('rockRoughness', +v)}
+  />
+  <ParameterControl 
+    label="Material Metalness" 
+    type="range" 
+    min="0" 
+    max="1" 
+    step="0.1" 
+    value={params.rockMetalness}
+    onChange={v => handleParamChange('rockMetalness', +v)}
+  />
+  <ParameterControl 
+    label="Emissive Intensity" 
+    type="range" 
+    min="0" 
+    max="0.5" 
+    step="0.1" 
+    value={params.rockEmissive}
+    onChange={v => handleParamChange('rockEmissive', +v)}
+  />
       </div>
 
       {/* Viewport */}
@@ -351,6 +717,9 @@ function TerrainGenerator() {
           <gridHelper args={[20, 20, '#444', '#222']} />
           <axesHelper args={[5]} />
           <OrbitControls enableZoom enableRotate enablePan />
+          {params.enableRocks && (
+            <RockScatter terrainGeometry={terrainGeometry} />
+          )}
         </Canvas>
       </div>
     </div>
