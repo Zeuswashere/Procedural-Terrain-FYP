@@ -52,9 +52,31 @@ export const generateTerrain = (params, noise2D, erosionKernel) => {
     let currentAmplitude = 1;
     let currentFrequency = params.frequency;
 
-    for(let o = 0; o < params.octaves; o++) {
+    // Handle fractional octaves
+    const integerOctaves = Math.floor(params.octaves);
+    const fractionalPart = params.octaves - integerOctaves;
+
+    // Add directional bias for dune formation
+    const windDirection = Math.PI / 4; // 45-degree wind direction
+    const dirX = Math.cos(windDirection);
+    const dirY = Math.sin(windDirection);
+    
+    // Project coordinates along wind direction for primary dune ridges
+    const projectedDist = x * dirX + y * dirY;
+    
+    // Generate base dune pattern
+    let dunePattern = Math.sin(projectedDist * currentFrequency * 2) * 0.5;
+    // Add asymmetry to create steeper slip faces
+    dunePattern = dunePattern > 0 ? Math.pow(dunePattern, 1.5) : Math.pow(Math.abs(dunePattern), 0.7) * -1;
+    
+    // Add varying heights and secondary features
+    for(let o = 0; o < integerOctaves; o++) {
       let nx = x * currentFrequency;
       let ny = y * currentFrequency;
+
+      // Add perpendicular variation for dune crests
+      const perpDist = -x * dirY + y * dirX;
+      const crestVariation = Math.sin(perpDist * currentFrequency * 0.5) * 0.3;
 
       if (params.useDomainWarp && o > 0) {
         if (params.warpType === 'fractal') {
@@ -67,16 +89,21 @@ export const generateTerrain = (params, noise2D, erosionKernel) => {
             amp *= 0.5;
             freq *= 2;
           }
-          nx += warpX * params.warpStrength * currentFrequency;
-          ny += warpY * params.warpStrength * currentFrequency;
+          // Align warping with wind direction
+          const alignedWarp = (warpX * dirX + warpY * dirY) * 1.5;
+          nx += alignedWarp * params.warpStrength * currentFrequency;
+          ny += alignedWarp * params.warpStrength * currentFrequency;
         } else {
           const warpStrength = params.warpStrength * currentFrequency;
-          nx += noise2D(nx, ny) * warpStrength;
-          ny += noise2D(nx + 100, ny + 100) * warpStrength;
+          nx += noise2D(nx, ny) * warpStrength * dirX;
+          ny += noise2D(nx + 100, ny + 100) * warpStrength * dirY;
         }
       }
 
       let sample = noise2D(nx, ny, currentFrequency);
+      
+      // Modify noise to enhance dune characteristics
+      sample = (sample + crestVariation) * (1 + Math.abs(dunePattern));
       
       if (params.ridged) {
         sample = params.ridgedOffset - Math.abs(sample);
@@ -88,8 +115,54 @@ export const generateTerrain = (params, noise2D, erosionKernel) => {
       currentAmplitude *= params.gain;
       currentFrequency *= params.lacunarity;
     }
-    
-    positions[i * 3 + 2] = Math.max(noiseValue / amplitudeSum * params.amplitude, params.waterLevel);
+
+    // Handle fractional octaves with dune characteristics
+    if (fractionalPart > 0) {
+      let nx = x * currentFrequency;
+      let ny = y * currentFrequency;
+
+      // Add perpendicular variation for the fractional octave
+      const perpDist = -x * dirY + y * dirX;
+      const crestVariation = Math.sin(perpDist * currentFrequency * 0.5) * 0.3;
+
+      if (params.useDomainWarp) {
+        if (params.warpType === 'fractal') {
+          let warpX = 0, warpY = 0;
+          let amp = 1, freq = params.warpFrequency * currentFrequency;
+          
+          for (let i = 0; i < params.warpIterations; i++) {
+            warpX += noise2D(nx * freq, ny * freq) * amp;
+            warpY += noise2D(nx * freq + 100, ny * freq + 100) * amp;
+            amp *= 0.5;
+            freq *= 2;
+          }
+          const alignedWarp = (warpX * dirX + warpY * dirY) * 1.5;
+          nx += alignedWarp * params.warpStrength * currentFrequency;
+          ny += alignedWarp * params.warpStrength * currentFrequency;
+        } else {
+          const warpStrength = params.warpStrength * currentFrequency;
+          nx += noise2D(nx, ny) * warpStrength * dirX;
+          ny += noise2D(nx + 100, ny + 100) * warpStrength * dirY;
+        }
+      }
+
+      let sample = noise2D(nx, ny, currentFrequency);
+      
+      // Apply same dune characteristics to fractional octave
+      sample = (sample + crestVariation) * (1 + Math.abs(dunePattern));
+      
+      if (params.ridged) {
+        sample = params.ridgedOffset - Math.abs(sample);
+        sample *= sample;
+      }
+
+      noiseValue += sample * currentAmplitude * fractionalPart;
+      amplitudeSum += currentAmplitude * fractionalPart;
+    }
+
+    // Apply final height adjustment with dune characteristics
+    const finalHeight = (noiseValue / amplitudeSum * params.amplitude);
+    positions[i * 3 + 2] = Math.max(finalHeight, params.waterLevel);
   }
 
   // Apply erosion if enabled

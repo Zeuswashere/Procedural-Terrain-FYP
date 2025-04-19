@@ -3,48 +3,59 @@ import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import SettingsPanel from './components/SettingsPanel';
+import PresetPanel from './components/PresetPanel';
 import { createImprovedNoise2D, createErosionKernel, generateTerrain } from './services/TerrainGeneratorService';
 import usePersistentState from './hooks/usePersistentState';
 
 // Default parameters
 const defaultParams = {
+  // Base terrain
   width: 10,
   height: 10,
-  widthSegments: 64,
-  heightSegments: 64,
-  amplitude: 1.0,
-  frequency: 1.0,
-  octaves: 4,
-  lacunarity: 2.0,
-  gain: 0.5,
+  widthSegments: 128,
+  heightSegments: 128,
+  
+  // Multi-layered noise for better scaling
+  amplitude: 2.5,
+  frequency: 0.15,
+  octaves: 8,           // Increased for better detail at different scales
+  lacunarity: 2.1,      // Adjusted for better feature scaling
+  gain: 0.45,          // Balanced for multi-scale features
   seed: Math.floor(Math.random() * 100000),
-  ridged: false,
-  ridgedOffset: 1.0,
-  waterLevel: -0.5,
   
-  useDomainWarp: false,
-  warpType: 'simplex',
-  warpStrength: 0.5,
-  warpFrequency: 1.0,
-  warpIterations: 3,
+  // Enhanced ridge formation
+  ridged: true,
+  ridgedOffset: 0.7,
   
-  applyErosion: false,
-  erosionType: 'hydraulic',
-  erosionIterations: 50,
-  erosionFactor: 0.05,
-  erosionRadius: 2,
+  // Fractal Brownian Motion modifications
+  useDomainWarp: true,
+  warpType: 'fractal',  // Changed to fractal for better large-scale features
+  warpStrength: 0.25,   // Subtle warping
+  warpFrequency: 0.2,   // Very low frequency for large-scale variation
+  warpIterations: 2,    // Two iterations for natural variation
   
-  applySmoothing: false,
-  smoothIterations: 1,
-  smoothFactor: 0.5,
+  // Progressive erosion
+  waterLevel: 0.1,
+  applyErosion: true,
+    erosionType: 'hydraulic',
+  erosionIterations: 80,    // More iterations for smoother results
+  erosionFactor: 0.04,      // Reduced for more subtle erosion
+  erosionRadius: 4,         // Larger radius for broader erosion features
   
-  sunIntensity: 1.0,
-  sunElevation: 45,
-  sunAzimuth: 45,
+  // Enhanced smoothing
+  applySmoothing: true,
+  smoothIterations: 2,
+  smoothFactor: 0.35,       // Reduced for more natural peaks
   
-  materialColor: '#888888',
-  wireframe: false,
-  flatShading: true
+  // Lighting
+    sunIntensity: 1.0,
+    sunElevation: 45,
+    sunAzimuth: 45,
+    
+  // Material
+    materialColor: '#888888',
+    wireframe: false,
+    flatShading: true
 };
 
 function TerrainGenerator() {
@@ -68,9 +79,33 @@ function TerrainGenerator() {
     setParams(prev => ({ ...prev, [key]: value }));
   };
 
+  const handleReset = () => {
+    setParams(defaultParams);
+  };
+
+  const handlePresetSelect = (presetParams) => {
+    setParams(prev => ({
+      ...prev,
+      ...presetParams,
+      // Preserve these values from current state
+      width: prev.width,
+      height: prev.height,
+      widthSegments: prev.widthSegments,
+      heightSegments: prev.heightSegments,
+      seed: prev.seed,
+      materialColor: prev.materialColor,
+      wireframe: prev.wireframe,
+      flatShading: prev.flatShading,
+      sunIntensity: prev.sunIntensity,
+      sunElevation: prev.sunElevation,
+      sunAzimuth: prev.sunAzimuth
+    }));
+  };
+
   return (
     <div style={{ display: 'flex', height: '100vh', width: '100vw', backgroundColor: '#1e1e1e', color: '#ffffff' }}>
-      <SettingsPanel params={params} onParamChange={handleParamChange} />
+      <SettingsPanel params={params} onParamChange={handleParamChange} onReset={handleReset} />
+      <PresetPanel onSelectPreset={handlePresetSelect} />
       
       <div style={{ flex: 1, position: 'relative' }}>
         <Canvas shadows camera={{ position: [15, 15, 15], fov: 50 }}>

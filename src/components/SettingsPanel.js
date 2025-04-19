@@ -1,7 +1,7 @@
 import React from 'react';
 import ParameterControl from './ParameterControl';
 
-const SettingsPanel = ({ params, onParamChange }) => {
+const SettingsPanel = ({ params, onParamChange, onReset }) => {
   const handleParamChange = (key, value) => {
     onParamChange(key, value);
   };
@@ -17,7 +17,23 @@ const SettingsPanel = ({ params, onParamChange }) => {
 
   return (
     <div style={{ width: '400px', padding: '20px', overflowY: 'auto', borderRight: '1px solid #333', backgroundColor: '#252526' }}>
-      <h2 style={{ marginBottom: '20px', color: '#569cd6' }}>Terrain Generator</h2>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+        <h2 style={{ color: '#569cd6', margin: 0 }}>Terrain Generator</h2>
+        <button 
+          onClick={onReset}
+          style={{
+            padding: '8px 16px',
+            backgroundColor: '#3c3c3c',
+            color: '#fff',
+            border: '1px solid #666',
+            borderRadius: '4px',
+            cursor: 'pointer',
+            fontSize: '14px'
+          }}
+        >
+          Reset to Defaults
+        </button>
+      </div>
       
       {renderSection('Base Terrain', (
         <>
@@ -33,8 +49,8 @@ const SettingsPanel = ({ params, onParamChange }) => {
       {renderSection('Noise', (
         <>
           <ParameterControl label="Amplitude" type="range" min="0" max="5" step="0.1" value={params.amplitude} onChange={v => handleParamChange('amplitude', +v)} />
-          <ParameterControl label="Frequency" type="range" min="0.1" max="5" step="0.1" value={params.frequency} onChange={v => handleParamChange('frequency', +v)} />
-          <ParameterControl label="Octaves" type="number" min="1" max="8" value={params.octaves} onChange={v => handleParamChange('octaves', +v)} />
+          <ParameterControl label="Frequency" type="range" min="0.1" max="1" step="0.1" value={params.frequency} onChange={v => handleParamChange('frequency', +v)} />
+          <ParameterControl label="Octaves" type="range" min="1" max="8" step="0.1" value={params.octaves} onChange={v => handleParamChange('octaves', +v)} />
           <ParameterControl label="Lacunarity" type="range" min="1" max="3" step="0.1" value={params.lacunarity} onChange={v => handleParamChange('lacunarity', +v)} />
           <ParameterControl label="Gain" type="range" min="0" max="1" step="0.1" value={params.gain} onChange={v => handleParamChange('gain', +v)} />
           <ParameterControl label="Seed" type="number" value={params.seed} onChange={v => handleParamChange('seed', +v)} />
