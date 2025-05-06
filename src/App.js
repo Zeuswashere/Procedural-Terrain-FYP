@@ -4,13 +4,15 @@ import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
+import { InstancedMesh } from 'three';
 
 
 
 
 
 function TerrainGenerator() {
-  
+  const trunkRef = useRef();
+  const foliageRef = useRef();
   const [params, setParams] = useState({
     // Terrain parameters
     width: 10,
@@ -69,147 +71,104 @@ function TerrainGenerator() {
     rockRoughness: 0.7,
     rockMetalness: 0.3,
     rockEmissive: 0.1,
+
+    rockPlacement: {
+      densityVariation: 0.5,  // 0-1, controls how much density varies based on terrain
+      yOffset: 0.0,          // -0.5 to 0.5, adjusts vertical placement
+      smoothness: 0.3,       // 0-1, controls rock shape smoothness
+      valleyDensity: 1.5,    // 0-3, multiplier for rock density in valleys
+      plainDensity: 0.3      // 0-3, multiplier for rock density in plains
+    },
+
+    enableTrees: true,
+    maxTreesPerSquareMeter: 5,
+    
+    treeSettings: {
+      baseHeight: 1.5,
+      heightVariation: 0.5,
+      baseWidth: 0.8,
+      widthVariation: 0.3,
+      densityVariation: 0.7,
+      forestDensity: 2.0,
+      plainDensity: 1.0,
+      mountainEdgeDensity: 0.5,
+      colorVariation: 0.2,
+      trunkColor: '#5E2C04',
+      foliageColor: '#3A5F0B'
+    }
   });
 
   // Memoized noise function
   const noise2D = useMemo(() => createNoise2D(() => Math.sin(params.seed)), [params.seed]);
-  /*
-  function Rock({ position, rotation, scale }) {
-    const geometry = useMemo(() => {
-      const geom = new THREE.SphereGeometry(0.4, 16, 16); // Increased size and resolution
-      const positions = geom.attributes.position.array;
-      for(let i = 0; i < positions.length; i += 3) {
-        const noise = Math.random() * 0.8 - 0.4; // Increased variation
-        positions[i] *= (1 + noise);
-        positions[i + 1] *= (1 + noise);
-        positions[i + 2] *= (1 + noise);
-      }
-      geom.computeVertexNormals();
-      return geom;
-    }, []);
-  
-    const rockColor = useMemo(() => {
-      const baseHue = Math.random() * 0.1 + 0.05;
-      const saturation = Math.random() * 0.2 + 0.1;
-      const lightness = Math.random() * 0.2 + 0.4;
-      return `hsl(${baseHue * 360}, ${saturation * 100}%, ${lightness * 100}%)`;
-    }, []);
-  
-    return (
-      <mesh 
-        position={position} 
-        rotation={rotation} 
-        scale={scale}
-        castShadow
-        receiveShadow
-      >
-        <meshStandardMaterial 
-          color={rockColor}
-          roughness={0.7} // More visible in shadows
-          metalness={0.3} // More reflective
-          emissive={rockColor} // Add subtle glow
-          emissiveIntensity={0.1} // Control glow intensity
-        />
-      </mesh>
-    );
-  }*/
-    function Rock({ position, rotation, scale }) {
-      const geometry = useMemo(() => {
-        // Start with a base icosahedron for better rock shape
-        const geom = new THREE.IcosahedronGeometry(0.5, 2);
-        
-        // Apply moderate noise to vertices
-        const pos = geom.attributes.position;
-        const originalPositions = pos.array.slice(); // Copy original positions
-        
-        for (let i = 0; i < pos.count; i++) {
-          const strength = 0.3; // Reduced from 0.8 to prevent collapse
-          const nx = originalPositions[i * 3] * (1 + (Math.random() * strength - strength/2));
-          const ny = originalPositions[i * 3 + 1] * (1 + (Math.random() * strength - strength/2));
-          const nz = originalPositions[i * 3 + 2] * (1 + (Math.random() * strength - strength/2));
-          
-          pos.setXYZ(i, nx, ny, nz);
-        }
-        
-        geom.computeVertexNormals();
-        return geom;
-      }, []);
-    
-      // Simplified color generation
-      const rockColor = useMemo(() => {
-        const hue = params.rockBaseHue/360 + (Math.random() * params.rockColorVariation/360);
-        const saturation = (params.rockMinSaturation + Math.random() * 
-                           (params.rockMaxSaturation - params.rockMinSaturation))/100;
-        const lightness = 0.4 + Math.random() * 0.2;
-        return new THREE.Color().setHSL(hue, saturation, lightness);
-      }, [params]);
-    
-      return (
-        <mesh
-          position={position}
-          rotation={rotation}
-          scale={scale}
-          castShadow
-          receiveShadow
-          renderOrder={1} // Ensure rocks render above terrain
-        >
-          <bufferGeometry attach="geometry" {...geometry} />
-          <meshStandardMaterial
-            color={rockColor}
-            roughness={params.rockRoughness}
-            metalness={params.rockMetalness}
-            emissive={rockColor}
-            emissiveIntensity={params.rockEmissive}
-            flatShading={true}
-          />
-        </mesh>
-      );
-    }
+ 
   
     function RockScatter({ terrainGeometry }) {
       const rocks = useMemo(() => {
+        if (!terrainGeometry) return []; // Early return if no geometry
+        
+        // Initialize dimensions first
         const width = params.widthSegments + 1;
         const height = params.heightSegments + 1;
         const positions = terrainGeometry.attributes.position.array;
-        const rockCount = Math.floor((params.width * params.height * params.maxRocksPerSquareMeter) / 100);
+        const baseRockCount = Math.floor((params.width * params.height * params.maxRocksPerSquareMeter) / 100);
     
-        // Height map calculation
-        const heightMap = [];
+        // Calculate terrain characteristics
+        const terrainData = new Array(height);
         for (let y = 0; y < height; y++) {
-          heightMap[y] = [];
+          terrainData[y] = new Array(width);
           for (let x = 0; x < width; x++) {
             const idx = (y * width + x) * 3;
-            heightMap[y][x] = positions[idx + 2];
+            terrainData[y][x] = { 
+              height: positions[idx + 2],
+              slope: 0,
+              type: 1
+            };
           }
         }
     
-        // Slope map calculation
-        const slopeMap = Array(height).fill().map(() => Array(width).fill(0));
+        // Calculate slope and terrain type
         for (let y = 1; y < height - 1; y++) {
           for (let x = 1; x < width - 1; x++) {
-            const dx = (heightMap[y][x+1] - heightMap[y][x-1]) / 2;
-            const dy = (heightMap[y+1][x] - heightMap[y-1][x]) / 2;
-            slopeMap[y][x] = Math.sqrt(dx*dx + dy*dy);
+            const dx = (terrainData[y][x+1].height - terrainData[y][x-1].height) / 2;
+            const dy = (terrainData[y+1][x].height - terrainData[y-1][x].height) / 2;
+            terrainData[y][x].slope = Math.sqrt(dx*dx + dy*dy);
+            
+            // Classify terrain type
+            if (terrainData[y][x].slope < 0.1) {
+              terrainData[y][x].type = 0; // plain
+            } else if (terrainData[y][x].height < params.waterLevel + 0.2) {
+              terrainData[y][x].type = 2; // valley
+            }
           }
         }
     
         const scatteredRocks = [];
         const placedPositions = new Set();
+        const adjustedRockCount = baseRockCount * (1 + params.rockPlacement.densityVariation);
     
-        for (let i = 0; i < rockCount * 3; i++) {
+        for (let i = 0; i < adjustedRockCount * 3; i++) {
           const x = Math.floor(Math.random() * (width - 4)) + 2;
           const y = Math.floor(Math.random() * (height - 4)) + 2;
-          const idx = (y * width + x) * 3;
-    
+          
           if (placedPositions.has(`${x},${y}`)) continue;
     
+          const idx = (y * width + x) * 3;
           const currentHeight = positions[idx + 2];
-          
-          // Only place rocks near water level (mountain bases)
-          const heightThreshold = 0.1; // How close to water level
-          if (Math.abs(currentHeight - params.waterLevel) > heightThreshold) continue;
+          const { type } = terrainData[y][x];
     
-          // Check if this is a mountain base (has higher neighbors)
+          // Skip if too far from water level
+          if (Math.abs(currentHeight - params.waterLevel) > 0.3) continue;
+    
+          // Adjust probability based on terrain type
+          let densityMultiplier = 1;
+          switch(type) {
+            case 0: densityMultiplier = params.rockPlacement.plainDensity; break;
+            case 2: densityMultiplier = params.rockPlacement.valleyDensity; break;
+          }
+    
+          if (Math.random() > densityMultiplier * 0.5) continue;
+    
+          // Check if mountain base (has higher neighbors)
           let higherNeighbors = 0;
           for (let dy = -1; dy <= 1; dy++) {
             for (let dx = -1; dx <= 1; dx++) {
@@ -219,12 +178,12 @@ function TerrainGenerator() {
             }
           }
     
-          if (higherNeighbors >= 2) {
+          if (higherNeighbors >= 1) {
             placedPositions.add(`${x},${y}`);
             scatteredRocks.push({
               position: [
                 positions[idx],
-                positions[idx + 2] + 0.05, // Slightly above surface
+                positions[idx + 2] + params.rockPlacement.yOffset,
                 -positions[idx + 1]
               ],
               rotation: [
@@ -239,7 +198,7 @@ function TerrainGenerator() {
               ]
             });
     
-            if (scatteredRocks.length >= rockCount) break;
+            if (scatteredRocks.length >= adjustedRockCount) break;
           }
         }
     
@@ -247,17 +206,25 @@ function TerrainGenerator() {
       }, [terrainGeometry, params]);
     
       const rockGeometry = useMemo(() => {
-        const geom = new THREE.OctahedronGeometry(0.5, 0);
+        // Start with octahedron (8 faces)
+        const geom = new THREE.OctahedronGeometry(0.5, 
+          Math.floor(params.rockPlacement.smoothness * 3) // More subdivisions for smoother rocks
+        );
+        
+        // Apply controlled distortion
         const pos = geom.attributes.position;
+        const originalPositions = pos.array.slice();
+        const distortion = 0.3 * (1 - params.rockPlacement.smoothness); // Less distortion for smoother rocks
+        
         for (let i = 0; i < pos.count; i++) {
-          const strength = 0.2;
-          pos.setX(i, pos.getX(i) * (1 + (Math.random() * strength - strength/2)));
-          pos.setY(i, pos.getY(i) * (1 + (Math.random() * strength - strength/2)));
-          pos.setZ(i, pos.getZ(i) * (1 + (Math.random() * strength - strength/2)));
+          pos.setX(i, originalPositions[i*3] * (1 + (Math.random() * distortion - distortion/2)));
+          pos.setY(i, originalPositions[i*3+1] * (1 + (Math.random() * distortion - distortion/2)));
+          pos.setZ(i, originalPositions[i*3+2] * (1 + (Math.random() * distortion - distortion/2)));
         }
+        
         geom.computeVertexNormals();
         return geom;
-      }, []);
+      }, [params.rockPlacement.smoothness]);
     
       const rockMaterial = useMemo(() => {
         return new THREE.MeshStandardMaterial({
@@ -301,6 +268,136 @@ function TerrainGenerator() {
               </mesh>
             );
           })}
+        </group>
+      );
+    }
+
+    function TreeScatter({ terrainGeometry }) {
+      const trees = useMemo(() => {
+        if (!terrainGeometry) return [];
+    
+        // Initialize all variables at the start
+        const segmentsX = params.widthSegments;
+        const segmentsY = params.heightSegments;
+        const width = segmentsX + 1;  // Moved this up
+        const height = segmentsY + 1; // Moved this up
+        const positions = terrainGeometry.attributes.position.array;
+        const baseTreeCount = Math.floor((params.width * params.height * params.maxTreesPerSquareMeter) / 100);
+    
+        // Initialize terrain data array with proper dimensions
+        const terrainData = Array.from({ length: height }, () => 
+          Array.from({ length: width }, () => ({
+            height: 0,
+            slope: 0,
+            type: 'plain'
+          }))
+        );
+        // First pass: set heights
+        for (let y = 0; y < height; y++) {
+          for (let x = 0; x < width; x++) {
+            const idx = (y * width + x) * 3;
+            terrainData[y][x].height = positions[idx + 2];
+          }
+        }
+    
+        // Second pass: calculate slopes and classify terrain
+        for (let y = 1; y < height - 1; y++) {
+          for (let x = 1; x < width - 1; x++) {
+            const dx = (terrainData[y][x+1].height - terrainData[y][x-1].height) / 2;
+            const dy = (terrainData[y+1][x].height - terrainData[y-1][x].height) / 2;
+            const slope = Math.sqrt(dx*dx + dy*dy);
+            terrainData[y][x].slope = slope;
+    
+            if (slope > 0.3) {
+              terrainData[y][x].type = 'mountain';
+            } else if (terrainData[y][x].height < params.waterLevel + 0.3) {
+              terrainData[y][x].type = 'valley';
+            }
+          }
+        }
+    
+        const treeClusters = [];
+        const clusterCount = Math.ceil(baseTreeCount / 10);
+        
+        for (let c = 0; c < clusterCount; c++) {
+          // Cluster placement logic remains the same
+          let x, y, attempts = 0;
+          while (attempts < 50) {
+            x = Math.floor(Math.random() * (width - 10)) + 5;
+            y = Math.floor(Math.random() * (height - 10)) + 5;
+            
+            if (terrainData[y][x].type !== 'mountain') break;
+            attempts++;
+          }
+          
+          if (attempts >= 50) continue;
+    
+          const clusterSize = 3 + Math.floor(Math.random() * 7);
+          const clusterDensity = 0.2 + Math.random() * 0.8;
+          const treesInCluster = Math.floor(clusterSize * clusterSize * clusterDensity);
+          const terrainType = terrainData[y][x].type;
+    
+          let densityMultiplier = 1;
+          switch(terrainType) {
+            case 'valley': densityMultiplier = params.treeSettings.forestDensity; break;
+            case 'plain': densityMultiplier = params.treeSettings.plainDensity; break;
+            case 'mountain': densityMultiplier = params.treeSettings.mountainEdgeDensity; break;
+          }
+    
+          for (let t = 0; t < treesInCluster * densityMultiplier; t++) {
+            const offsetX = (Math.random() - 0.5) * clusterSize;
+            const offsetY = (Math.random() - 0.5) * clusterSize;
+            const clusterX = Math.floor(x + offsetX);
+            const clusterY = Math.floor(y + offsetY);
+            
+            if (clusterX < 2 || clusterX >= width - 2 || clusterY < 2 || clusterY >= height - 2) continue;
+            
+            const idx = (clusterY * width + clusterX) * 3;
+            const currentHeight = positions[idx + 2];
+            
+            if (currentHeight < params.waterLevel || terrainData[clusterY][clusterX].slope > 0.4) continue;
+    
+            const height = params.treeSettings.baseHeight + 
+                          (Math.random() - 0.5) * params.treeSettings.heightVariation;
+            const width = params.treeSettings.baseWidth + 
+                         (Math.random() - 0.5) * params.treeSettings.widthVariation;
+            
+            const trunkColor = new THREE.Color(params.treeSettings.trunkColor)
+              .offsetHSL(0, 0, (Math.random() - 0.5) * params.treeSettings.colorVariation);
+            const foliageColor = new THREE.Color(params.treeSettings.foliageColor)
+              .offsetHSL(0, 0, (Math.random() - 0.5) * params.treeSettings.colorVariation);
+    
+            treeClusters.push({
+              position: [
+                positions[idx],
+                positions[idx + 2],
+                -positions[idx + 1]
+              ],
+              rotation: [0, Math.random() * Math.PI * 2, 0],
+              scale: [width, height, width],
+              trunkColor,
+              foliageColor
+            });
+          }
+        }
+    
+        return treeClusters;
+      }, [terrainGeometry, params]);
+    
+      return (
+        <group>
+          {trees.map((tree, i) => (
+            <group key={i} position={tree.position} rotation={tree.rotation} scale={tree.scale}>
+              <mesh castShadow receiveShadow>
+                <cylinderGeometry args={[0.1, 0.15, 1, 8]} />
+                <meshStandardMaterial color={tree.trunkColor} />
+              </mesh>
+              <mesh position={[0, 0.7, 0]} castShadow receiveShadow>
+                <coneGeometry args={[0.5, 1, 6]} />
+                <meshStandardMaterial color={tree.foliageColor} />
+              </mesh>
+            </group>
+          ))}
         </group>
       );
     }
@@ -690,7 +787,132 @@ function TerrainGenerator() {
     step="0.1" 
     value={params.rockEmissive}
     onChange={v => handleParamChange('rockEmissive', +v)}
+
+    
   />
+  <h3 style={{ color: '#9cdcfe', borderBottom: '1px solid #333', paddingBottom: '5px' }}>Rock Placement</h3>
+<ParameterControl 
+  label="Density Variation" 
+  type="range" 
+  min="0" 
+  max="1" 
+  step="0.1" 
+  value={params.rockPlacement.densityVariation}
+  onChange={v => handleParamChange('rockPlacement', {...params.rockPlacement, densityVariation: +v})}
+/>
+<ParameterControl 
+  label="Vertical Offset" 
+  type="range" 
+  min="-0.5" 
+  max="0.5" 
+  step="0.01" 
+  value={params.rockPlacement.yOffset}
+  onChange={v => handleParamChange('rockPlacement', {...params.rockPlacement, yOffset: +v})}
+/>
+<ParameterControl 
+  label="Shape Smoothness" 
+  type="range" 
+  min="0" 
+  max="1" 
+  step="0.1" 
+  value={params.rockPlacement.smoothness}
+  onChange={v => handleParamChange('rockPlacement', {...params.rockPlacement, smoothness: +v})}
+/>
+<ParameterControl 
+  label="Valley Density" 
+  type="range" 
+  min="0" 
+  max="3" 
+  step="0.1" 
+  value={params.rockPlacement.valleyDensity}
+  onChange={v => handleParamChange('rockPlacement', {...params.rockPlacement, valleyDensity: +v})}
+/>
+<ParameterControl 
+  label="Plain Density" 
+  type="range" 
+  min="0" 
+  max="3" 
+  step="0.1" 
+  value={params.rockPlacement.plainDensity}
+  onChange={v => handleParamChange('rockPlacement', {...params.rockPlacement, plainDensity: +v})}/>
+
+  {/* Add this with your other parameter controls */}
+<h3 style={{ color: '#9cdcfe', borderBottom: '1px solid #333', paddingBottom: '5px' }}>Trees</h3>
+<ParameterControl 
+  label="Enable Trees" 
+  type="checkbox" 
+  value={params.enableTrees}
+  onChange={v => handleParamChange('enableTrees', v)} 
+/>
+<ParameterControl 
+  label="Max Trees per Square Meter" 
+  type="number"
+  min="0"
+  max="20"
+  value={params.maxTreesPerSquareMeter}
+  onChange={v => handleParamChange('maxTreesPerSquareMeter', +v)}
+/>
+
+<h4 style={{ color: '#9cdcfe', marginTop: '10px' }}>Tree Placement</h4>
+<ParameterControl 
+  label="Forest Density" 
+  type="range" 
+  min="0" 
+  max="3" 
+  step="0.1" 
+  value={params.treeSettings.forestDensity}
+  onChange={v => handleParamChange('treeSettings', {...params.treeSettings, forestDensity: +v})}
+/>
+<ParameterControl 
+  label="Plain Density" 
+  type="range" 
+  min="0" 
+  max="3" 
+  step="0.1" 
+  value={params.treeSettings.plainDensity}
+  onChange={v => handleParamChange('treeSettings', {...params.treeSettings, plainDensity: +v})}
+/>
+<ParameterControl 
+  label="Mountain Edge Density" 
+  type="range" 
+  min="0" 
+  max="3" 
+  step="0.1" 
+  value={params.treeSettings.mountainEdgeDensity}
+  onChange={v => handleParamChange('treeSettings', {...params.treeSettings, mountainEdgeDensity: +v})}
+/>
+
+<h4 style={{ color: '#9cdcfe', marginTop: '10px' }}>Tree Appearance</h4>
+<ParameterControl 
+  label="Base Height" 
+  type="range" 
+  min="0.5" 
+  max="3" 
+  step="0.1" 
+  value={params.treeSettings.baseHeight}
+  onChange={v => handleParamChange('treeSettings', {...params.treeSettings, baseHeight: +v})}
+/>
+<ParameterControl 
+  label="Height Variation" 
+  type="range" 
+  min="0" 
+  max="1" 
+  step="0.1" 
+  value={params.treeSettings.heightVariation}
+  onChange={v => handleParamChange('treeSettings', {...params.treeSettings, heightVariation: +v})}
+/>
+<ParameterControl 
+  label="Trunk Color" 
+  type="color" 
+  value={params.treeSettings.trunkColor}
+  onChange={v => handleParamChange('treeSettings', {...params.treeSettings, trunkColor: v})}
+/>
+<ParameterControl 
+  label="Foliage Color" 
+  type="color" 
+  value={params.treeSettings.foliageColor}
+  onChange={v => handleParamChange('treeSettings', {...params.treeSettings, foliageColor: v})}
+/>
       </div>
 
       {/* Viewport */}
@@ -719,6 +941,9 @@ function TerrainGenerator() {
           <OrbitControls enableZoom enableRotate enablePan />
           {params.enableRocks && (
             <RockScatter terrainGeometry={terrainGeometry} />
+          )}
+          {params.enableTrees && (
+            <TreeScatter terrainGeometry={terrainGeometry} />
           )}
         </Canvas>
       </div>
