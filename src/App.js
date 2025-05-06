@@ -1,10 +1,11 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import SettingsPanel from './components/SettingsPanel';
 import PresetPanel from './components/PresetPanel';
 import { createImprovedNoise2D, createErosionKernel, generateTerrain } from './services/TerrainGeneratorService';
+import { createTerrainMaterial, loadTexture } from './services/TerrainMaterialService';
 import usePersistentState from './hooks/usePersistentState';
 
 // Default parameters
@@ -52,18 +53,34 @@ const defaultParams = {
     sunElevation: 45,
     sunAzimuth: 45,
     
-  // Material
-    materialColor: '#888888',
-    wireframe: false,
-    flatShading: true
+  // Texturing
+  textureScale: 0.1,
+  textureBlendSharpness: 1.0,
+  albedoTexture: null,
+  normalTexture: null,
+  roughnessTexture: null,
+  aoTexture: null
 };
 
 function TerrainGenerator() {
   const [params, setParams] = usePersistentState('terrainParams', defaultParams);
+  const [textures, setTextures] = useState({
+    albedo: null,
+    normal: null,
+    roughness: null,
+    ao: null
+  });
 
   const noise2D = useMemo(() => createImprovedNoise2D(params.seed), [params.seed]);
   const erosionKernel = useMemo(() => createErosionKernel(params.erosionRadius), [params.erosionRadius]);
   const terrainGeometry = useMemo(() => generateTerrain(params, noise2D, erosionKernel), [params, noise2D, erosionKernel]);
+
+  const terrainMaterial = useMemo(() => {
+    return createTerrainMaterial(textures, {
+      textureScale: params.textureScale,
+      textureBlendSharpness: params.textureBlendSharpness
+    });
+  }, [textures, params.textureScale, params.textureBlendSharpness]);
 
   const sunPosition = useMemo(() => {
     const elevationRad = THREE.MathUtils.degToRad(params.sunElevation);
@@ -79,8 +96,25 @@ function TerrainGenerator() {
     setParams(prev => ({ ...prev, [key]: value }));
   };
 
+  const handleTextureUpload = async (type, file) => {
+    try {
+      const url = URL.createObjectURL(file);
+      const texture = await loadTexture(url);
+      setTextures(prev => ({ ...prev, [type]: texture }));
+      setParams(prev => ({ ...prev, [`${type}Texture`]: url }));
+    } catch (error) {
+      console.error('Error loading texture:', error);
+    }
+  };
+
   const handleReset = () => {
     setParams(defaultParams);
+    setTextures({
+      albedo: null,
+      normal: null,
+      roughness: null,
+      ao: null
+    });
   };
 
   const handlePresetSelect = (presetParams) => {
@@ -93,9 +127,12 @@ function TerrainGenerator() {
       widthSegments: prev.widthSegments,
       heightSegments: prev.heightSegments,
       seed: prev.seed,
-      materialColor: prev.materialColor,
-      wireframe: prev.wireframe,
-      flatShading: prev.flatShading,
+      textureScale: prev.textureScale,
+      textureBlendSharpness: prev.textureBlendSharpness,
+      albedoTexture: prev.albedoTexture,
+      normalTexture: prev.normalTexture,
+      roughnessTexture: prev.roughnessTexture,
+      aoTexture: prev.aoTexture,
       sunIntensity: prev.sunIntensity,
       sunElevation: prev.sunElevation,
       sunAzimuth: prev.sunAzimuth
@@ -104,7 +141,12 @@ function TerrainGenerator() {
 
   return (
     <div style={{ display: 'flex', height: '100vh', width: '100vw', backgroundColor: '#1e1e1e', color: '#ffffff' }}>
-      <SettingsPanel params={params} onParamChange={handleParamChange} onReset={handleReset} />
+      <SettingsPanel 
+        params={params} 
+        onParamChange={handleParamChange} 
+        onReset={handleReset}
+        onTextureUpload={handleTextureUpload}
+      />
       <PresetPanel onSelectPreset={handlePresetSelect} />
       
       <div style={{ flex: 1, position: 'relative' }}>
@@ -118,14 +160,7 @@ function TerrainGenerator() {
             shadow-mapSize-height={2048}
           />
 
-          <mesh geometry={terrainGeometry} rotation={[-Math.PI / 2, 0, 0]}>
-            <meshStandardMaterial 
-              color={params.materialColor}
-              wireframe={params.wireframe}
-              side={THREE.DoubleSide}
-              flatShading={params.flatShading}
-            />
-          </mesh>
+          <mesh geometry={terrainGeometry} rotation={[-Math.PI / 2, 0, 0]} material={terrainMaterial} />
 
           <gridHelper args={[20, 20, '#444', '#222']} />
           <axesHelper args={[5]} />
