@@ -3,7 +3,29 @@ import ParameterControl from './ParameterControl';
 
 const SettingsPanel = ({ params, onParamChange, onReset }) => {
   const handleParamChange = (key, value) => {
-    onParamChange(key, value);
+    if (key === 'rockPlacement') {
+      // Ensure rockPlacement object exists
+      const currentRockPlacement = params.rockPlacement || {
+        densityVariation: 0.5,
+        yOffset: 0.0,
+        smoothness: 0.3,
+        valleyDensity: 1.5,
+        plainDensity: 0.3
+      };
+      onParamChange(key, { ...currentRockPlacement, ...value });
+    } else {
+      onParamChange(key, value);
+    }
+  };
+
+  // Ensure rockPlacement has default values
+  const rockPlacement = {
+    densityVariation: 0.5,
+    yOffset: 0.0,
+    smoothness: 0.3,
+    valleyDensity: 1.5,
+    plainDensity: 0.3,
+    ...params.rockPlacement
   };
 
   const renderSection = (title, children) => (
@@ -119,6 +141,29 @@ const SettingsPanel = ({ params, onParamChange, onReset }) => {
           <ParameterControl label="Color" type="color" value={params.materialColor} onChange={v => handleParamChange('materialColor', v)} />
           <ParameterControl label="Wireframe" type="checkbox" value={params.wireframe} onChange={v => handleParamChange('wireframe', v)} />
           <ParameterControl label="Flat Shading" type="checkbox" value={params.flatShading} onChange={v => handleParamChange('flatShading', v)} />
+        </>
+      ))}
+
+      {renderSection('Rock Scattering', (
+        <>
+          <ParameterControl label="Enable Rocks" type="checkbox" value={params.enableRocks} onChange={v => handleParamChange('enableRocks', v)} />
+          {params.enableRocks && (
+            <>
+              <ParameterControl label="Max Rocks/m²" type="number" min="1" max="100" value={params.maxRocksPerSquareMeter} onChange={v => handleParamChange('maxRocksPerSquareMeter', +v)} />
+              <ParameterControl label="Rock Size" type="range" min="0.1" max="1" step="0.1" value={params.rockSize} onChange={v => handleParamChange('rockSize', +v)} />
+              <ParameterControl label="Rock Roughness" type="range" min="0" max="1" step="0.1" value={params.rockRoughness} onChange={v => handleParamChange('rockRoughness', +v)} />
+              <ParameterControl label="Rock Metalness" type="range" min="0" max="1" step="0.1" value={params.rockMetalness} onChange={v => handleParamChange('rockMetalness', +v)} />
+              <ParameterControl label="Base Hue" type="range" min="0" max="360" step="1" value={params.rockBaseHue} onChange={v => handleParamChange('rockBaseHue', +v)} />
+              <ParameterControl label="Color Variation" type="range" min="0" max="50" step="1" value={params.rockColorVariation} onChange={v => handleParamChange('rockColorVariation', +v)} />
+              <ParameterControl label="Min Saturation" type="range" min="0" max="100" step="1" value={params.rockMinSaturation} onChange={v => handleParamChange('rockMinSaturation', +v)} />
+              <ParameterControl label="Max Saturation" type="range" min="0" max="100" step="1" value={params.rockMaxSaturation} onChange={v => handleParamChange('rockMaxSaturation', +v)} />
+              <ParameterControl label="Y Offset" type="range" min="-0.5" max="0.5" step="0.1" value={rockPlacement.yOffset} onChange={v => handleParamChange('rockPlacement', { yOffset: +v })} />
+              <ParameterControl label="Smoothness" type="range" min="0" max="1" step="0.1" value={rockPlacement.smoothness} onChange={v => handleParamChange('rockPlacement', { smoothness: +v })} />
+              <ParameterControl label="Density Variation" type="range" min="0" max="1" step="0.1" value={rockPlacement.densityVariation} onChange={v => handleParamChange('rockPlacement', { densityVariation: +v })} />
+              <ParameterControl label="Valley Density" type="range" min="0" max="3" step="0.1" value={rockPlacement.valleyDensity} onChange={v => handleParamChange('rockPlacement', { valleyDensity: +v })} />
+              <ParameterControl label="Plain Density" type="range" min="0" max="3" step="0.1" value={rockPlacement.plainDensity} onChange={v => handleParamChange('rockPlacement', { plainDensity: +v })} />
+            </>
+          )}
         </>
       ))}
     </div>

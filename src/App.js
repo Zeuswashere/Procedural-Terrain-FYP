@@ -4,6 +4,7 @@ import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import SettingsPanel from './components/SettingsPanel';
 import PresetPanel from './components/PresetPanel';
+import RockScatter from './components/RockScatter';
 import { createImprovedNoise2D, createErosionKernel, generateTerrain } from './services/TerrainGeneratorService';
 import usePersistentState from './hooks/usePersistentState';
 
@@ -37,7 +38,7 @@ const defaultParams = {
   // Progressive erosion
   waterLevel: 0.1,
   applyErosion: true,
-    erosionType: 'hydraulic',
+  erosionType: 'hydraulic',
   erosionIterations: 80,    // More iterations for smoother results
   erosionFactor: 0.04,      // Reduced for more subtle erosion
   erosionRadius: 4,         // Larger radius for broader erosion features
@@ -48,14 +49,33 @@ const defaultParams = {
   smoothFactor: 0.35,       // Reduced for more natural peaks
   
   // Lighting
-    sunIntensity: 1.0,
-    sunElevation: 45,
-    sunAzimuth: 45,
-    
+  sunIntensity: 1.0,
+  sunElevation: 45,
+  sunAzimuth: 45,
+  
   // Material
-    materialColor: '#888888',
-    wireframe: false,
-    flatShading: true
+  materialColor: '#888888',
+  wireframe: false,
+  flatShading: true,
+
+  // Rock scattering
+  enableRocks: true,
+  maxRocksPerSquareMeter: 30,
+  rockBaseHue: 5,
+  rockColorVariation: 20,
+  rockMinSaturation: 10,
+  rockMaxSaturation: 30,
+  rockSize: 0.4,
+  rockRoughness: 0.7,
+  rockMetalness: 0.3,
+  rockEmissive: 0.1,
+  rockPlacement: {
+    densityVariation: 0.5,
+    yOffset: 0.0,
+    smoothness: 0.3,
+    valleyDensity: 1.5,
+    plainDensity: 0.3
+  }
 };
 
 function TerrainGenerator() {
@@ -126,6 +146,8 @@ function TerrainGenerator() {
               flatShading={params.flatShading}
             />
           </mesh>
+
+          <RockScatter terrainGeometry={terrainGeometry} params={params} />
 
           <gridHelper args={[20, 20, '#444', '#222']} />
           <axesHelper args={[5]} />
