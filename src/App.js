@@ -5,82 +5,82 @@ import * as THREE from 'three';
 import SettingsPanel from './components/SettingsPanel';
 import PresetPanel from './components/PresetPanel';
 import { createImprovedNoise2D, createErosionKernel, generateTerrain } from './services/TerrainGeneratorService';
-import { createTerrainMaterial, loadTexture } from './services/TerrainMaterialService';
+import { createTerrainMaterial } from './services/TerrainMaterialService';
 import usePersistentState from './hooks/usePersistentState';
 
 // Default parameters
 const defaultParams = {
-  // Base terrain
-  width: 10,
-  height: 10,
-  widthSegments: 128,
-  heightSegments: 128,
+  // Base terrain parameters
+  width: 1000,
+  height: 1000,
+  segments: 100,
   
-  // Multi-layered noise for better scaling
-  amplitude: 2.5,
-  frequency: 0.15,
-  octaves: 8,           // Increased for better detail at different scales
-  lacunarity: 2.1,      // Adjusted for better feature scaling
-  gain: 0.45,          // Balanced for multi-scale features
-  seed: Math.floor(Math.random() * 100000),
+  // Multi-layered noise parameters
+  amplitude: 100,
+  frequency: 0.01,
+  octaves: 6,
+  lacunarity: 2.0,
+  gain: 0.5,
+  seed: Math.random() * 1000,
   
-  // Enhanced ridge formation
-  ridged: true,
-  ridgedOffset: 0.7,
+  // Ridge formation
+  useRidges: false,
+  ridgeScale: 0.02,
+  ridgeSharpness: 2.0,
   
-  // Fractal Brownian Motion modifications
-  useDomainWarp: true,
-  warpType: 'fractal',  // Changed to fractal for better large-scale features
-  warpStrength: 0.25,   // Subtle warping
-  warpFrequency: 0.2,   // Very low frequency for large-scale variation
-  warpIterations: 2,    // Two iterations for natural variation
+  // FBM modifications
+  useFBM: true,
+  fbmScale: 0.02,
+  fbmOctaves: 4,
   
   // Progressive erosion
-  waterLevel: 0.1,
-  applyErosion: true,
-    erosionType: 'hydraulic',
-  erosionIterations: 80,    // More iterations for smoother results
-  erosionFactor: 0.04,      // Reduced for more subtle erosion
-  erosionRadius: 4,         // Larger radius for broader erosion features
+  waterLevel: 0.0,
+  applyErosion: false,
+  erosionType: 'thermal',
+  erosionIterations: 1000,
+  erosionFactor: 0.1,
+  erosionRadius: 1,
   
-  // Enhanced smoothing
-  applySmoothing: true,
-  smoothIterations: 2,
-  smoothFactor: 0.35,       // Reduced for more natural peaks
+  // Smoothing
+  applySmoothing: false,
+  smoothIterations: 1,
+  smoothFactor: 0.5,
   
   // Lighting
-    sunIntensity: 1.0,
-    sunElevation: 45,
-    sunAzimuth: 45,
-    
-  // Texturing
-  textureScale: 0.1,
-  textureBlendSharpness: 1.0,
-  albedoTexture: null,
-  normalTexture: null,
-  roughnessTexture: null,
-  aoTexture: null
+  sunIntensity: 1.0,
+  sunElevation: 45,
+  sunAzimuth: 45,
+  
+  // Procedural texturing
+  heightScale: 1.0,
+  rockHeight: 0.4,
+  moistureScale: 1.0,
+  moistureNoiseScale: 0.1,
+  terrainBlendSharpness: 2.0
 };
 
 function TerrainGenerator() {
   const [params, setParams] = usePersistentState('terrainParams', defaultParams);
-  const [textures, setTextures] = useState({
-    albedo: null,
-    normal: null,
-    roughness: null,
-    ao: null
-  });
 
   const noise2D = useMemo(() => createImprovedNoise2D(params.seed), [params.seed]);
   const erosionKernel = useMemo(() => createErosionKernel(params.erosionRadius), [params.erosionRadius]);
   const terrainGeometry = useMemo(() => generateTerrain(params, noise2D, erosionKernel), [params, noise2D, erosionKernel]);
 
   const terrainMaterial = useMemo(() => {
-    return createTerrainMaterial(textures, {
-      textureScale: params.textureScale,
-      textureBlendSharpness: params.textureBlendSharpness
+    return createTerrainMaterial({
+      heightScale: params.heightScale,
+      rockHeight: params.rockHeight,
+      moistureScale: params.moistureScale,
+      moistureNoiseScale: params.moistureNoiseScale,
+      terrainBlendSharpness: params.terrainBlendSharpness
     });
-  }, [textures, params.textureScale, params.textureBlendSharpness]);
+  }, [
+    params.heightScale,
+    params.rockHeight,
+    params.moistureScale,
+    params.moistureNoiseScale,
+    params.terrainBlendSharpness
+  ]);
 
   const sunPosition = useMemo(() => {
     const elevationRad = THREE.MathUtils.degToRad(params.sunElevation);
@@ -96,25 +96,8 @@ function TerrainGenerator() {
     setParams(prev => ({ ...prev, [key]: value }));
   };
 
-  const handleTextureUpload = async (type, file) => {
-    try {
-      const url = URL.createObjectURL(file);
-      const texture = await loadTexture(url);
-      setTextures(prev => ({ ...prev, [type]: texture }));
-      setParams(prev => ({ ...prev, [`${type}Texture`]: url }));
-    } catch (error) {
-      console.error('Error loading texture:', error);
-    }
-  };
-
   const handleReset = () => {
     setParams(defaultParams);
-    setTextures({
-      albedo: null,
-      normal: null,
-      roughness: null,
-      ao: null
-    });
   };
 
   const handlePresetSelect = (presetParams) => {
@@ -124,15 +107,8 @@ function TerrainGenerator() {
       // Preserve these values from current state
       width: prev.width,
       height: prev.height,
-      widthSegments: prev.widthSegments,
-      heightSegments: prev.heightSegments,
+      segments: prev.segments,
       seed: prev.seed,
-      textureScale: prev.textureScale,
-      textureBlendSharpness: prev.textureBlendSharpness,
-      albedoTexture: prev.albedoTexture,
-      normalTexture: prev.normalTexture,
-      roughnessTexture: prev.roughnessTexture,
-      aoTexture: prev.aoTexture,
       sunIntensity: prev.sunIntensity,
       sunElevation: prev.sunElevation,
       sunAzimuth: prev.sunAzimuth
@@ -145,7 +121,6 @@ function TerrainGenerator() {
         params={params} 
         onParamChange={handleParamChange} 
         onReset={handleReset}
-        onTextureUpload={handleTextureUpload}
       />
       <PresetPanel onSelectPreset={handlePresetSelect} />
       

@@ -1,5 +1,6 @@
 import React from 'react';
 import ParameterControl from './ParameterControl';
+import * as THREE from 'three';
 
 const SettingsPanel = ({ params, onParamChange, onReset, onTextureUpload }) => {
   const handleParamChange = (key, value) => {
@@ -45,7 +46,7 @@ const SettingsPanel = ({ params, onParamChange, onReset, onTextureUpload }) => {
         </button>
       </div>
 
-      {renderSection('Base Terrain', (
+      {renderSection('Geometry', (
         <>
           <ParameterControl label="Width" type="range" min="1" max="20" step="0.1" value={params.width} onChange={v => handleParamChange('width', +v)} />
           <ParameterControl label="Height" type="range" min="1" max="20" step="0.1" value={params.height} onChange={v => handleParamChange('height', +v)} />
@@ -64,7 +65,7 @@ const SettingsPanel = ({ params, onParamChange, onReset, onTextureUpload }) => {
         </>
       ))}
 
-      {renderSection('Ridge Formation', (
+      {renderSection('Ridged Noise', (
         <>
           <ParameterControl label="Ridged" type="checkbox" value={params.ridged} onChange={v => handleParamChange('ridged', v)} />
           <ParameterControl label="Ridged Offset" type="range" min="0" max="1" step="0.1" value={params.ridgedOffset} onChange={v => handleParamChange('ridgedOffset', +v)} />
@@ -108,48 +109,51 @@ const SettingsPanel = ({ params, onParamChange, onReset, onTextureUpload }) => {
 
       {renderSection('Texturing', (
         <>
-          <ParameterControl label="Texture Scale" type="range" min="0.01" max="1" step="0.01" value={params.textureScale} onChange={v => handleParamChange('textureScale', +v)} />
-          <ParameterControl label="Blend Sharpness" type="range" min="0.1" max="5" step="0.1" value={params.textureBlendSharpness} onChange={v => handleParamChange('textureBlendSharpness', +v)} />
-          
-          <div style={{ marginTop: '10px' }}>
-            <label style={{ display: 'block', marginBottom: '5px' }}>Albedo Map</label>
-            <input 
-              type="file" 
-              accept="image/*"
-              onChange={(e) => handleTextureChange('albedo', e)}
-              style={{ width: '100%' }}
-            />
-          </div>
-          
-          <div style={{ marginTop: '10px' }}>
-            <label style={{ display: 'block', marginBottom: '5px' }}>Normal Map</label>
-            <input 
-              type="file" 
-              accept="image/*"
-              onChange={(e) => handleTextureChange('normal', e)}
-              style={{ width: '100%' }}
-            />
-          </div>
-          
-          <div style={{ marginTop: '10px' }}>
-            <label style={{ display: 'block', marginBottom: '5px' }}>Roughness Map</label>
-            <input 
-              type="file" 
-              accept="image/*"
-              onChange={(e) => handleTextureChange('roughness', e)}
-              style={{ width: '100%' }}
-            />
-          </div>
-          
-          <div style={{ marginTop: '10px' }}>
-            <label style={{ display: 'block', marginBottom: '5px' }}>Ambient Occlusion Map</label>
-            <input 
-              type="file" 
-              accept="image/*"
-              onChange={(e) => handleTextureChange('ao', e)}
-              style={{ width: '100%' }}
-            />
-          </div>
+          <ParameterControl
+            label="Height Scale"
+            type="range"
+            min={0.1}
+            max={5.0}
+            step={0.1}
+            value={params.heightScale}
+            onChange={(value) => handleParamChange('heightScale', value)}
+          />
+          <ParameterControl
+            label="Rock Height"
+            type="range"
+            min={0.1}
+            max={1.0}
+            step={0.1}
+            value={params.rockHeight}
+            onChange={(value) => handleParamChange('rockHeight', value)}
+          />
+          <ParameterControl
+            label="Terrain Blend Sharpness"
+            type="range"
+            min={0.1}
+            max={5.0}
+            step={0.1}
+            value={params.terrainBlendSharpness}
+            onChange={(value) => handleParamChange('terrainBlendSharpness', value)}
+          />
+          <ParameterControl
+            label="Moisture Scale"
+            type="range"
+            min={0.1}
+            max={5.0}
+            step={0.1}
+            value={params.moistureScale}
+            onChange={(value) => handleParamChange('moistureScale', value)}
+          />
+          <ParameterControl
+            label="Moisture Noise Scale"
+            type="range"
+            min={0.01}
+            max={1.0}
+            step={0.01}
+            value={params.moistureNoiseScale}
+            onChange={(value) => handleParamChange('moistureNoiseScale', value)}
+          />
         </>
       ))}
 
