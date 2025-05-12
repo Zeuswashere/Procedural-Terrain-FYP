@@ -92,11 +92,11 @@ void main() {
 
 export const createTerrainMaterial = (params = {}) => {
     const {
-        heightScale = 1.0,
-        rockHeight = 0.4,
-        moistureScale = 1.0,
-        moistureNoiseScale = 0.1,
-        terrainBlendSharpness = 2.0
+        heightScale = 0.5,        // Reduced from 1.0 for more natural height variation
+        rockHeight = 0.6,         // Increased from 0.4 for more prominent rock formations
+        moistureScale = 0.8,      // Reduced from 1.0 for more balanced moisture distribution
+        moistureNoiseScale = 0.05, // Reduced from 0.1 for more natural moisture patterns
+        terrainBlendSharpness = 1.5 // Reduced from 2.0 for smoother transitions
     } = params;
 
     const material = new THREE.ShaderMaterial({
@@ -113,6 +113,41 @@ export const createTerrainMaterial = (params = {}) => {
     });
 
     return material;
+};
+
+export const createWaterPlane = (size, params = {}) => {
+    const {
+        waterLevel = 0.0,
+        waterColor = new THREE.Color(0x0077be),
+        waterOpacity = 0.8
+    } = params;
+
+    const waterGeometry = new THREE.PlaneGeometry(size, size, 32, 32);
+    
+    // Create a clipping plane to cull water below the terrain
+    const clippingPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -waterLevel);
+    
+    // Create a more sophisticated water material
+    const waterMaterial = new THREE.MeshPhysicalMaterial({
+        color: waterColor,
+        transparent: true,
+        opacity: waterOpacity,
+        metalness: 0.1,
+        roughness: 0.1,
+        transmission: 0.9,
+        thickness: 0.5,
+        envMapIntensity: 1.0,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.1,
+        side: THREE.DoubleSide,
+        clippingPlanes: [clippingPlane]
+    });
+
+    const waterPlane = new THREE.Mesh(waterGeometry, waterMaterial);
+    waterPlane.rotation.x = -Math.PI / 2;
+    waterPlane.position.y = waterLevel;
+
+    return waterPlane;
 };
 
 export const loadTexture = async (url) => {

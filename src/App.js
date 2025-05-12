@@ -5,15 +5,16 @@ import * as THREE from 'three';
 import SettingsPanel from './components/SettingsPanel';
 import PresetPanel from './components/PresetPanel';
 import { createImprovedNoise2D, createErosionKernel, generateTerrain } from './services/TerrainGeneratorService';
-import { createTerrainMaterial } from './services/TerrainMaterialService';
+import { createTerrainMaterial, createWaterPlane } from './services/TerrainMaterialService';
 import usePersistentState from './hooks/usePersistentState';
 
 // Default parameters
 const defaultParams = {
   // Base terrain parameters
-  width: 1000,
-  height: 1000,
-  segments: 100,
+  width: 10,
+  height: 10,
+  widthSegments: 200,
+  heightSegments: 200,
   
   // Multi-layered noise parameters
   amplitude: 100,
@@ -52,11 +53,16 @@ const defaultParams = {
   sunAzimuth: 45,
   
   // Procedural texturing
-  heightScale: 1.0,
-  rockHeight: 0.4,
-  moistureScale: 1.0,
-  moistureNoiseScale: 0.1,
-  terrainBlendSharpness: 2.0
+  heightScale: 0.5,
+  rockHeight: 0.6,
+  moistureScale: 0.8,
+  moistureNoiseScale: 0.05,
+  terrainBlendSharpness: 1.5,
+  
+  // Water parameters
+  enableWater: false,
+  waterColor: new THREE.Color(0x0077be),
+  waterOpacity: 0.8
 };
 
 function TerrainGenerator() {
@@ -80,6 +86,22 @@ function TerrainGenerator() {
     params.moistureScale,
     params.moistureNoiseScale,
     params.terrainBlendSharpness
+  ]);
+
+  const waterPlane = useMemo(() => {
+    if (!params.enableWater) return null;
+    return createWaterPlane(Math.max(params.width, params.height), {
+      waterLevel: params.waterLevel,
+      waterColor: params.waterColor,
+      waterOpacity: params.waterOpacity
+    });
+  }, [
+    params.enableWater,
+    params.width,
+    params.height,
+    params.waterLevel,
+    params.waterColor,
+    params.waterOpacity
   ]);
 
   const sunPosition = useMemo(() => {
@@ -107,7 +129,8 @@ function TerrainGenerator() {
       // Preserve these values from current state
       width: prev.width,
       height: prev.height,
-      segments: prev.segments,
+      widthSegments: prev.widthSegments,
+      heightSegments: prev.heightSegments,
       seed: prev.seed,
       sunIntensity: prev.sunIntensity,
       sunElevation: prev.sunElevation,
@@ -136,6 +159,7 @@ function TerrainGenerator() {
           />
 
           <mesh geometry={terrainGeometry} rotation={[-Math.PI / 2, 0, 0]} material={terrainMaterial} />
+          {waterPlane && <primitive object={waterPlane} />}
 
           <gridHelper args={[20, 20, '#444', '#222']} />
           <axesHelper args={[5]} />

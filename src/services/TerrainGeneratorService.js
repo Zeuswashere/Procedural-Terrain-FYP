@@ -162,7 +162,7 @@ export const generateTerrain = (params, noise2D, erosionKernel) => {
 
     // Apply final height adjustment with dune characteristics
     const finalHeight = (noiseValue / amplitudeSum * params.amplitude);
-    positions[i * 3 + 2] = Math.max(finalHeight, params.waterLevel);
+    positions[i * 3 + 2] = finalHeight;
   }
 
   // Apply erosion if enabled

@@ -157,6 +157,35 @@ const SettingsPanel = ({ params, onParamChange, onReset, onTextureUpload }) => {
         </>
       ))}
 
+      {renderSection('Water', (
+        <>
+          <ParameterControl
+            label="Enable Water"
+            type="checkbox"
+            value={params.enableWater}
+            onChange={(value) => handleParamChange('enableWater', value)}
+          />
+          <ParameterControl
+            label="Water Level"
+            type="range"
+            min={-1.0}
+            max={1.0}
+            step={0.1}
+            value={params.waterLevel}
+            onChange={(value) => handleParamChange('waterLevel', value)}
+          />
+          <ParameterControl
+            label="Water Opacity"
+            type="range"
+            min={0.0}
+            max={1.0}
+            step={0.1}
+            value={params.waterOpacity}
+            onChange={(value) => handleParamChange('waterOpacity', value)}
+          />
+        </>
+      ))}
+
       {renderSection('Lighting', (
         <>
           <ParameterControl label="Sun Intensity" type="range" min="0" max="2" step="0.1" value={params.sunIntensity} onChange={v => handleParamChange('sunIntensity', +v)} />
