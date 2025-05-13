@@ -1,4 +1,5 @@
 import React from 'react';
+import PropTypes from 'prop-types';
 
 const presets = {
   mountains: {
@@ -109,6 +110,10 @@ const PresetPanel = ({ onSelectPreset }) => {
       </div>
     </div>
   );
+};
+
+PresetPanel.propTypes = {
+  onSelectPreset: PropTypes.func.isRequired
 };
 
 export default PresetPanel; 

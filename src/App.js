@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+// eslint-disable-next-line no-unused-vars
+import React, { useMemo } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
@@ -7,6 +8,7 @@ import PresetPanel from './components/PresetPanel';
 import { createImprovedNoise2D, createErosionKernel, generateTerrain } from './services/TerrainGeneratorService';
 import { createTerrainMaterial, createWaterPlane } from './services/TerrainMaterialService';
 import usePersistentState from './hooks/usePersistentState';
+import Water from './components/Water';
 
 // Default parameters
 const defaultParams = {
@@ -62,7 +64,10 @@ const defaultParams = {
   // Water parameters
   enableWater: false,
   waterColor: new THREE.Color(0x0077be),
-  waterOpacity: 0.8
+  waterOpacity: 0.8,
+  
+  // Texture resolution
+  textureResolution: 1.0
 };
 
 function TerrainGenerator() {
@@ -78,41 +83,37 @@ function TerrainGenerator() {
       rockHeight: params.rockHeight,
       moistureScale: params.moistureScale,
       moistureNoiseScale: params.moistureNoiseScale,
-      terrainBlendSharpness: params.terrainBlendSharpness
+      terrainBlendSharpness: params.terrainBlendSharpness,
+      textureResolution: params.textureResolution || 1.0,
+      gravelIntensity: params.gravelIntensity || 0.5,
+      gravelScale: params.gravelScale || 12.0,
+      sedimentCurvatureIntensity: params.sedimentCurvatureIntensity || 0.5
     });
   }, [
     params.heightScale,
     params.rockHeight,
     params.moistureScale,
     params.moistureNoiseScale,
-    params.terrainBlendSharpness
+    params.terrainBlendSharpness,
+    params.textureResolution,
+    params.gravelIntensity,
+    params.gravelScale,
+    params.sedimentCurvatureIntensity
   ]);
 
   const waterPlane = useMemo(() => {
     if (!params.enableWater) return null;
     return createWaterPlane(Math.max(params.width, params.height), {
       waterLevel: params.waterLevel,
-      waterColor: params.waterColor,
-      waterOpacity: params.waterOpacity
+      waterColor: '#00ffff',
+      useLOD: false
     });
   }, [
     params.enableWater,
     params.width,
     params.height,
-    params.waterLevel,
-    params.waterColor,
-    params.waterOpacity
+    params.waterLevel
   ]);
-
-  const sunPosition = useMemo(() => {
-    const elevationRad = THREE.MathUtils.degToRad(params.sunElevation);
-    const azimuthRad = THREE.MathUtils.degToRad(params.sunAzimuth);
-    return [
-      Math.cos(azimuthRad) * Math.cos(elevationRad) * 10,
-      Math.sin(azimuthRad) * Math.cos(elevationRad) * 10,
-      Math.sin(elevationRad) * 10
-    ];
-  }, [params.sunElevation, params.sunAzimuth]);
 
   const handleParamChange = (key, value) => {
     setParams(prev => ({ ...prev, [key]: value }));
@@ -148,20 +149,26 @@ function TerrainGenerator() {
       <PresetPanel onSelectPreset={handlePresetSelect} />
       
       <div style={{ flex: 1, position: 'relative' }}>
-        <Canvas shadows camera={{ position: [15, 15, 15], fov: 50 }}>
+        <Canvas shadows camera={{ position: [15, 15, 15], fov: 50 }} localClippingEnabled={true}>
           <ambientLight intensity={params.sunIntensity * 0.2} />
           <directionalLight
             intensity={params.sunIntensity}
-            position={sunPosition}
+            position={[
+              Math.cos(params.sunAzimuth) * Math.cos(params.sunElevation),
+              Math.sin(params.sunElevation),
+              Math.sin(params.sunAzimuth) * Math.cos(params.sunElevation)
+            ]}
             castShadow
-            shadow-mapSize-width={2048}
-            shadow-mapSize-height={2048}
+            shadowMapSize={[2048, 2048]}
           />
 
+          {/* eslint-disable-next-line react/no-unknown-property */}
           <mesh geometry={terrainGeometry} rotation={[-Math.PI / 2, 0, 0]} material={terrainMaterial} />
-          {waterPlane && <primitive object={waterPlane} />}
+          {waterPlane && <Water object={waterPlane} />}
 
+          {/* eslint-disable-next-line react/no-unknown-property */}
           <gridHelper args={[20, 20, '#444', '#222']} />
+          {/* eslint-disable-next-line react/no-unknown-property */}
           <axesHelper args={[5]} />
           <OrbitControls enableZoom enableRotate enablePan />
         </Canvas>

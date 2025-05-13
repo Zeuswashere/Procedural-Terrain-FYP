@@ -212,6 +212,7 @@ const applyErosion = (positions, width, height, params, erosionKernel) => {
       
       const avgDiff = totalDiff / totalWeight;
       
+      // eslint-disable-next-line default-case
       switch(params.erosionType) {
         case 'hydraulic':
           if (avgDiff > 0) {

@@ -1,17 +1,11 @@
 import React from 'react';
+import PropTypes from 'prop-types';
 import ParameterControl from './ParameterControl';
-import * as THREE from 'three';
 
-const SettingsPanel = ({ params, onParamChange, onReset, onTextureUpload }) => {
+// eslint-disable-next-line no-unused-vars
+const SettingsPanel = ({ params, onParamChange, onReset }) => {
   const handleParamChange = (key, value) => {
     onParamChange(key, value);
-  };
-
-  const handleTextureChange = (type, event) => {
-    const file = event.target.files[0];
-    if (file) {
-      onTextureUpload(type, file);
-    }
   };
 
   const renderSection = (title, children) => (
@@ -154,6 +148,42 @@ const SettingsPanel = ({ params, onParamChange, onReset, onTextureUpload }) => {
             value={params.moistureNoiseScale}
             onChange={(value) => handleParamChange('moistureNoiseScale', value)}
           />
+          <ParameterControl
+            label="Texture Resolution"
+            type="range"
+            min={0.5}
+            max={6.0}
+            step={0.1}
+            value={params.textureResolution || 1.0}
+            onChange={(value) => handleParamChange('textureResolution', value)}
+          />
+          <ParameterControl
+            label="Gravel Intensity"
+            type="range"
+            min={0}
+            max={1}
+            step={0.01}
+            value={params.gravelIntensity || 0.5}
+            onChange={(value) => handleParamChange('gravelIntensity', value)}
+          />
+          <ParameterControl
+            label="Gravel Scale"
+            type="range"
+            min={2}
+            max={32}
+            step={0.1}
+            value={params.gravelScale || 12.0}
+            onChange={(value) => handleParamChange('gravelScale', value)}
+          />
+          <ParameterControl
+            label="Sediment Curvature Intensity"
+            type="range"
+            min={0}
+            max={2}
+            step={0.01}
+            value={params.sedimentCurvatureIntensity || 0.5}
+            onChange={(value) => handleParamChange('sedimentCurvatureIntensity', value)}
+          />
         </>
       ))}
 
@@ -174,15 +204,6 @@ const SettingsPanel = ({ params, onParamChange, onReset, onTextureUpload }) => {
             value={params.waterLevel}
             onChange={(value) => handleParamChange('waterLevel', value)}
           />
-          <ParameterControl
-            label="Water Opacity"
-            type="range"
-            min={0.0}
-            max={1.0}
-            step={0.1}
-            value={params.waterOpacity}
-            onChange={(value) => handleParamChange('waterOpacity', value)}
-          />
         </>
       ))}
 
@@ -195,6 +216,51 @@ const SettingsPanel = ({ params, onParamChange, onReset, onTextureUpload }) => {
       ))}
     </div>
   );
+};
+
+SettingsPanel.propTypes = {
+  params: PropTypes.shape({
+    width: PropTypes.number.isRequired,
+    height: PropTypes.number.isRequired,
+    widthSegments: PropTypes.number.isRequired,
+    heightSegments: PropTypes.number.isRequired,
+    amplitude: PropTypes.number.isRequired,
+    frequency: PropTypes.number.isRequired,
+    octaves: PropTypes.number.isRequired,
+    lacunarity: PropTypes.number.isRequired,
+    gain: PropTypes.number.isRequired,
+    ridged: PropTypes.bool.isRequired,
+    ridgedOffset: PropTypes.number.isRequired,
+    useDomainWarp: PropTypes.bool.isRequired,
+    warpType: PropTypes.string.isRequired,
+    warpStrength: PropTypes.number.isRequired,
+    warpFrequency: PropTypes.number.isRequired,
+    warpIterations: PropTypes.number.isRequired,
+    applyErosion: PropTypes.bool.isRequired,
+    erosionType: PropTypes.string.isRequired,
+    erosionIterations: PropTypes.number.isRequired,
+    erosionFactor: PropTypes.number.isRequired,
+    erosionRadius: PropTypes.number.isRequired,
+    applySmoothing: PropTypes.bool.isRequired,
+    smoothIterations: PropTypes.number.isRequired,
+    smoothFactor: PropTypes.number.isRequired,
+    heightScale: PropTypes.number.isRequired,
+    rockHeight: PropTypes.number.isRequired,
+    terrainBlendSharpness: PropTypes.number.isRequired,
+    moistureScale: PropTypes.number.isRequired,
+    moistureNoiseScale: PropTypes.number.isRequired,
+    textureResolution: PropTypes.number.isRequired,
+    gravelIntensity: PropTypes.number.isRequired,
+    gravelScale: PropTypes.number.isRequired,
+    sedimentCurvatureIntensity: PropTypes.number.isRequired,
+    enableWater: PropTypes.bool.isRequired,
+    waterLevel: PropTypes.number.isRequired,
+    sunIntensity: PropTypes.number.isRequired,
+    sunElevation: PropTypes.number.isRequired,
+    sunAzimuth: PropTypes.number.isRequired
+  }).isRequired,
+  onParamChange: PropTypes.func.isRequired,
+  onReset: PropTypes.func.isRequired
 };
 
 export default SettingsPanel; 

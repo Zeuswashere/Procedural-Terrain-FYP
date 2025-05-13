@@ -1,4 +1,5 @@
 import React from 'react';
+import PropTypes from 'prop-types';
 
 const ParameterControl = ({ 
   label, 
@@ -96,6 +97,33 @@ const ParameterControl = ({
       )}
     </div>
   );
+};
+
+ParameterControl.propTypes = {
+  label: PropTypes.string.isRequired,
+  type: PropTypes.oneOf(['range', 'checkbox', 'select']).isRequired,
+  value: PropTypes.oneOfType([
+    PropTypes.number,
+    PropTypes.string,
+    PropTypes.bool
+  ]).isRequired,
+  onChange: PropTypes.func.isRequired,
+  options: PropTypes.arrayOf(
+    PropTypes.shape({
+      value: PropTypes.string.isRequired,
+      label: PropTypes.string.isRequired
+    })
+  ),
+  min: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
+  max: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
+  step: PropTypes.oneOfType([PropTypes.number, PropTypes.string])
+};
+
+ParameterControl.defaultProps = {
+  options: [],
+  min: undefined,
+  max: undefined,
+  step: undefined
 };
 
 export default ParameterControl; 
