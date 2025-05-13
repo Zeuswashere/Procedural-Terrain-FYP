@@ -10,87 +10,20 @@ varying vec2 vUv;
 varying vec3 vTangent;
 varying vec3 vBitangent;
 
-uniform sampler2D displacementMap;
-uniform sampler2D detailDisplacementMap;
-uniform sampler2D microDisplacementMap;
-uniform float displacementScale;
-uniform float displacementBias;
-uniform float detailDisplacementScale;
-uniform float microDisplacementScale;
-uniform float detailFrequency;
-uniform float microFrequency;
-
-// Noise functions for procedural displacement
-float hash(vec2 p) {
-    p = 50.0 * fract(p * 0.3183099 + vec2(0.71, 0.113));
-    return -1.0 + 2.0 * fract(p.x * p.y * (p.x + p.y));
-}
-
-float noise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
-        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
-        u.y
-    );
-}
-
-float fbm(vec2 p) {
-    float value = 0.0;
-    float amplitude = 0.5;
-    float frequency = 1.0;
-    float lacunarity = 2.0;
-    float persistence = 0.5;
-    
-    for(int i = 0; i < 8; i++) {
-        value += amplitude * noise(p * frequency);
-        frequency *= lacunarity;
-        amplitude *= persistence;
-    }
-    return value;
-}
-
 void main() {
     vNormal = normalize(normalMatrix * normal);
     vec4 worldPosition = modelMatrix * vec4(position, 1.0);
-    
-    // Base displacement from height map
-    float baseDisplacement = texture2D(displacementMap, uv).r;
-    baseDisplacement = baseDisplacement * displacementScale + displacementBias;
-    
-    // Detail displacement for medium-scale features
-    float detailDisplacement = texture2D(detailDisplacementMap, uv * detailFrequency).r;
-    detailDisplacement = detailDisplacement * detailDisplacementScale;
-    
-    // Micro displacement for small-scale features
-    float microDisplacement = texture2D(microDisplacementMap, uv * microFrequency).r;
-    microDisplacement = microDisplacement * microDisplacementScale;
-    
-    // Procedural displacement for additional detail
-    float proceduralDetail = fbm(uv * 10.0) * 0.1;
-    
-    // Combine all displacement layers
-    float totalDisplacement = baseDisplacement + detailDisplacement + microDisplacement + proceduralDetail;
-    
-    // Apply displacement along normal direction
-    worldPosition.xyz += vNormal * totalDisplacement;
-    
     vWorldPosition = worldPosition.xyz;
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
     vViewPosition = -mvPosition.xyz;
     vDisplacedPosition = worldPosition.xyz;
     vSlope = 1.0 - abs(vNormal.y);
     vUv = uv;
-    
-    // Calculate tangent space
     vec3 tangent = normalize(vec3(modelMatrix * vec4(1.0, 0.0, 0.0, 0.0)));
     vec3 bitangent = normalize(vec3(modelMatrix * vec4(0.0, 0.0, 1.0, 0.0)));
     vTangent = tangent;
     vBitangent = bitangent;
-    
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mvPosition;
 }
 `;
 
@@ -128,7 +61,7 @@ float fbm(vec2 p) {
     float lacunarity = 2.0;
     float persistence = 0.5;
     
-    for(int i = 0; i < 8; i++) { // Increased octaves for more detail
+    for(int i = 0; i < 8; i++) {
         value += amplitude * noise(p * frequency);
         frequency *= lacunarity;
         amplitude *= persistence;
@@ -143,7 +76,7 @@ float ridgedFbm(vec2 p) {
     float lacunarity = 2.0;
     float persistence = 0.5;
     
-    for(int i = 0; i < 7; i++) { // Increased octaves
+    for(int i = 0; i < 7; i++) {
         value += amplitude * ridgedNoise(p * frequency);
         frequency *= lacunarity;
         amplitude *= persistence;
@@ -166,6 +99,7 @@ float voronoi(vec2 x) {
     return sqrt(minDist);
 }
 
+// Enhanced material parameters
 uniform float heightScale;
 uniform float rockHeight;
 uniform float moistureScale;
@@ -180,6 +114,10 @@ uniform float textureResolution;
 uniform float gravelIntensity;
 uniform float gravelScale;
 uniform float sedimentCurvatureIntensity;
+uniform float snowHeight;
+uniform float snowSharpness;
+uniform float vegetationDensity;
+uniform float rockVariation;
 
 varying vec3 vWorldPosition;
 varying vec3 vNormal;
@@ -344,28 +282,62 @@ float getErosionFactor(vec3 pos, float slope) {
     return clamp(erosion, 0.0, 1.0);
 }
 
+float getSnowCoverage(vec3 pos, float height, float slope) {
+    float baseSnow = smoothstep(snowHeight - 0.1, snowHeight, height);
+    float slopeFactor = 1.0 - smoothstep(0.0, 0.3, slope);
+    float snowNoise = fbm(pos.xz * 0.1) * 0.1;
+    
+    return clamp(baseSnow * slopeFactor + snowNoise, 0.0, 1.0) * snowSharpness;
+}
+
+float getVegetationCoverage(vec3 pos, float height, float slope, float moisture) {
+    float baseVegetation = smoothstep(0.1, 0.4, height) * (1.0 - smoothstep(0.4, 0.7, height));
+    float slopeFactor = 1.0 - smoothstep(0.3, 0.7, slope);
+    float moistureFactor = smoothstep(0.3, 0.7, moisture);
+    float vegetationNoise = fbm(pos.xz * 0.2) * 0.2;
+    
+    return clamp(baseVegetation * slopeFactor * moistureFactor + vegetationNoise, 0.0, 1.0) * vegetationDensity;
+}
+
+vec3 getRockColor(vec3 pos, float height, float slope) {
+    vec3 baseRockColor = vec3(0.5, 0.5, 0.5);
+    float rockNoise = fbm(pos.xz * 0.1) * rockVariation;
+    float heightFactor = smoothstep(rockHeight - 0.2, rockHeight, height);
+    float slopeFactor = smoothstep(0.3, 0.7, slope);
+    
+    // Enhanced rock color variation based on height and slope
+    vec3 rockVariation = vec3(
+        rockNoise * 0.1,
+        rockNoise * 0.08,
+        rockNoise * 0.12
+    );
+    
+    return mix(baseRockColor, baseRockColor + rockVariation, heightFactor * slopeFactor);
+}
+
 vec3 getProceduralColor(vec3 pos, float height, float slope, vec3 normal) {
     float moisture = getMoisture(pos);
     float normalizedHeight = height * heightScale;
     float erosion = getErosionFactor(pos, slope);
+    float snowCoverage = getSnowCoverage(pos, normalizedHeight, slope);
+    float vegetationCoverage = getVegetationCoverage(pos, normalizedHeight, slope, moisture);
     
     // Enhanced base color palette with more natural variations
     vec3 sedimentColor = vec3(0.92, 0.87, 0.7);
     vec3 sandColor = vec3(0.85, 0.8, 0.65);
     vec3 grassColor = vec3(0.3, 0.5, 0.2);
-    vec3 rockColor = vec3(0.55, 0.52, 0.48);
+    vec3 rockColor = getRockColor(pos, normalizedHeight, slope);
     vec3 snowColor = vec3(0.95, 0.95, 0.95);
+    vec3 vegetationColor = vec3(0.2, 0.4, 0.1);
     
     // Enhanced moisture-based color variations
     grassColor = mix(grassColor, vec3(0.2, 0.4, 0.1), moisture * 0.5);
     rockColor = mix(rockColor, vec3(0.6, 0.58, 0.52), moisture * 0.3);
     sandColor = mix(sandColor, vec3(0.8, 0.75, 0.6), moisture * 0.2);
     
-    // Enhanced detail scales
+    // Optimized detail calculations
     float scaleDetail = detailScale * textureResolution;
     float scaleMicro = microDetailScale * textureResolution;
-    
-    // Add more complex detail patterns
     float detail = fbm(pos.xz * scaleDetail);
     float microDetail = fbm(pos.xz * scaleMicro);
     float drainageDetail = getDrainagePattern(pos);
@@ -375,36 +347,24 @@ vec3 getProceduralColor(vec3 pos, float height, float slope, vec3 normal) {
     grassColor += vec3(detail * 0.05) * (1.0 - erosion * 0.2);
     rockColor += vec3(detail * 0.12) * (1.0 + erosion * 0.1);
     
-    // Enhanced terrain transitions with smoother blending
+    // Optimized terrain transitions
     float slopeRock = smoothstep(0.4, 0.7, slope);
     float sandAmount = smoothstep(0.0, 0.15, normalizedHeight) * (1.0 - moisture * 0.4);
     float grassAmount = smoothstep(0.1, 0.4, normalizedHeight) * (1.0 - erosion * 0.3);
-    float rockAmount = smoothstep(0.35, 0.65, normalizedHeight) * (1.0 + erosion * 0.2);
-    float snowAmount = smoothstep(0.8, 0.95, normalizedHeight) * (1.0 - moisture * 0.3);
-    
-    // Enhanced sediment deposition
-    float sedimentAmount = (1.0 - smoothstep(0.05, 0.15, normalizedHeight)) * 
-                          (1.0 - slope * 1.2) * 
-                          (1.0 + drainageDetail * 0.4);
-    sedimentAmount = clamp(sedimentAmount, 0.0, 1.0);
-    
-    // Calculate curvature for sediment
-    float curvature = getCurvatureLaplacian(pos);
-    float curvatureSediment = clamp(curvature * sedimentCurvatureIntensity, 0.0, 1.0);
-    sedimentAmount = max(sedimentAmount, curvatureSediment);
+    float rockAmount = smoothstep(rockHeight - 0.2, rockHeight, normalizedHeight) * (1.0 + erosion * 0.2);
     
     // Enhanced color blending with improved transitions
     vec3 color = mix(sandColor, grassColor, smoothstep(0.0, 1.0, grassAmount));
     color = mix(color, rockColor, smoothstep(0.0, 1.0, max(rockAmount, slopeRock)));
-    color = mix(color, snowColor, smoothstep(0.0, 1.0, snowAmount));
+    
+    // Add vegetation and snow with optimized blending
+    color = mix(color, vegetationColor, vegetationCoverage * (1.0 - rockAmount));
+    color = mix(color, snowColor, snowCoverage);
     
     // Add micro-detail variations
     color += vec3(microDetail * 0.04) * (1.0 - erosion * 0.2);
     
-    // Apply sediment with improved blending
-    color = mix(color, sedimentColor, smoothstep(0.0, 1.0, sedimentAmount));
-    
-    // Enhanced gravel system
+    // Enhanced gravel system with increased detail
     float gravelMask = getGravelMask(pos, slope);
     vec3 gravelColor = vec3(0.6, 0.58, 0.52) + 
                       vec3(hash(pos.xz * 10.0) * 0.08) * 
@@ -477,166 +437,6 @@ void main() {
 }
 `;
 
-// JavaScript implementations of noise functions for displacement map generation
-const hash = (x, y) => {
-    const p = 50.0 * (x * 0.3183099 + y * 0.113 + 0.71);
-    return -1.0 + 2.0 * ((p * p * (p + p)) % 1);
-};
-
-const noise = (x, y) => {
-    const i = Math.floor(x);
-    const j = Math.floor(y);
-    const f = { x: x - i, y: y - j };
-    
-    // Cubic interpolation
-    const u = {
-        x: f.x * f.x * (3.0 - 2.0 * f.x),
-        y: f.y * f.y * (3.0 - 2.0 * f.y)
-    };
-    
-    return (
-        (hash(i, j) * (1 - u.x) * (1 - u.y) +
-        hash(i + 1, j) * u.x * (1 - u.y) +
-        hash(i, j + 1) * (1 - u.x) * u.y +
-        hash(i + 1, j + 1) * u.x * u.y)
-    );
-};
-
-const fbm = (x, y, octaves = 8, lacunarity = 2.0, persistence = 0.5) => {
-    let value = 0.0;
-    let amplitude = 0.5;
-    let frequency = 1.0;
-    
-    for (let i = 0; i < octaves; i++) {
-        value += amplitude * noise(x * frequency, y * frequency);
-        frequency *= lacunarity;
-        amplitude *= persistence;
-    }
-    
-    return value;
-};
-
-export const generateDisplacementMap = (params = {}) => {
-    const {
-        width = 1024,
-        height = 1024,
-        scale = 1.0,
-        detailScale = 0.1,
-        microDetailScale = 0.5
-    } = params;
-
-    // Generate base displacement map
-    const baseMap = generateNoiseMap(width, height, scale);
-    
-    // Generate detail displacement map
-    const detailMap = generateNoiseMap(width, height, scale * detailScale);
-    
-    // Generate micro displacement map
-    const microMap = generateNoiseMap(width, height, scale * microDetailScale);
-    
-    return {
-        baseMap,
-        detailMap,
-        microMap
-    };
-};
-
-const generateNoiseMap = (width, height, scale) => {
-    const map = new Float32Array(width * height);
-    
-    for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-            const u = x / width;
-            const v = y / height;
-            map[y * width + x] = fbm(u * scale, v * scale);
-        }
-    }
-    
-    return map;
-};
-
-export const applyGeometricDisplacement = (geometry, params = {}) => {
-    const {
-        // Base displacement controls
-        displacementScale = 1.0,
-        displacementRoughness = 0.5,
-        
-        // Detail layer controls
-        detailScale = 0.1,
-        detailRoughness = 0.3,
-        detailFrequency = 4.0,
-        detailPersistence = 0.5,
-        
-        // Micro detail controls
-        microScale = 0.5,
-        microRoughness = 0.2,
-        microFrequency = 8.0,
-        microPersistence = 0.3,
-        
-        // LOD controls
-        lodLevel = 0,
-        maxLodLevel = 3,
-        lodTransitionDistance = 100
-    } = params;
-
-    const positions = geometry.attributes.position.array;
-    const normals = geometry.attributes.normal.array;
-    const uvs = geometry.attributes.uv.array;
-
-    // Calculate LOD factor (0 to 1, where 0 is highest detail)
-    const lodFactor = Math.min(lodLevel / maxLodLevel, 1.0);
-    
-    // Adjust detail levels based on LOD
-    const effectiveDetailScale = detailScale * (1.0 - lodFactor * 0.7);
-    const effectiveMicroScale = microScale * (1.0 - lodFactor * 0.9);
-    const effectiveDetailFrequency = detailFrequency * (1.0 - lodFactor * 0.5);
-    const effectiveMicroFrequency = microFrequency * (1.0 - lodFactor * 0.7);
-
-    // Create noise maps for different detail levels
-    const detailNoiseMap = generateNoiseMap(1024, 1024, effectiveDetailFrequency);
-    const microNoiseMap = generateNoiseMap(1024, 1024, effectiveMicroFrequency);
-
-    // Apply displacement to each vertex
-    for (let i = 0; i < positions.length; i += 3) {
-        const x = positions[i];
-        const y = positions[i + 1];
-        const z = positions[i + 2];
-        
-        // Get UV coordinates
-        const u = uvs[i / 3 * 2];
-        const v = uvs[i / 3 * 2 + 1];
-
-        // Calculate base displacement with roughness
-        const baseDisplacement = fbm(x * displacementScale, z * displacementScale) * displacementRoughness;
-        
-        // Calculate detail displacement with persistence
-        const detailDisplacement = fbm(x * effectiveDetailFrequency, z * effectiveDetailFrequency) * 
-                                 detailRoughness * detailPersistence;
-        
-        // Calculate micro displacement with persistence
-        const microDisplacement = fbm(x * effectiveMicroFrequency, z * effectiveMicroFrequency) * 
-                                microRoughness * microPersistence;
-        
-        // Combine displacements with LOD-aware scaling
-        const totalDisplacement = 
-            baseDisplacement +
-            detailDisplacement * effectiveDetailScale +
-            microDisplacement * effectiveMicroScale;
-
-        // Apply displacement along normal direction
-        positions[i + 1] += totalDisplacement;
-    }
-
-    // Update normals after displacement
-    geometry.computeVertexNormals();
-    
-    // Update the geometry
-    geometry.attributes.position.needsUpdate = true;
-    geometry.attributes.normal.needsUpdate = true;
-    
-    return geometry;
-};
-
 export const createTerrainMaterial = (params = {}) => {
     const {
         heightScale = 0.5,
@@ -647,8 +447,16 @@ export const createTerrainMaterial = (params = {}) => {
         normalStrength = 0.5,
         specularIntensity = 0.3,
         roughness = 0.7,
+        detailScale = 0.1,
+        microDetailScale = 0.5,
         textureResolution = 1.0,
-        sedimentCurvatureIntensity = 0.5
+        gravelIntensity = 0.5,
+        gravelScale = 12.0,
+        sedimentCurvatureIntensity = 0.5,
+        snowHeight = 0.8,
+        snowSharpness = 1.0,
+        vegetationDensity = 0.7,
+        rockVariation = 0.2
     } = params;
 
     const material = new THREE.ShaderMaterial({
@@ -661,8 +469,16 @@ export const createTerrainMaterial = (params = {}) => {
             normalStrength: { value: normalStrength },
             specularIntensity: { value: specularIntensity },
             roughness: { value: roughness },
+            detailScale: { value: detailScale },
+            microDetailScale: { value: microDetailScale },
             textureResolution: { value: textureResolution },
-            sedimentCurvatureIntensity: { value: sedimentCurvatureIntensity }
+            gravelIntensity: { value: gravelIntensity },
+            gravelScale: { value: gravelScale },
+            sedimentCurvatureIntensity: { value: sedimentCurvatureIntensity },
+            snowHeight: { value: snowHeight },
+            snowSharpness: { value: snowSharpness },
+            vegetationDensity: { value: vegetationDensity },
+            rockVariation: { value: rockVariation }
         },
         vertexShader,
         fragmentShader,

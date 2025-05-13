@@ -42,7 +42,14 @@ export const generateTerrain = (params, noise2D, erosionKernel) => {
   const width = params.widthSegments + 1;
   const height = params.heightSegments + 1;
 
-  // Generate base noise
+  // Pre-calculate common values
+  const windDirection = Math.PI / 4;
+  const dirX = Math.cos(windDirection);
+  const dirY = Math.sin(windDirection);
+  const integerOctaves = Math.floor(params.octaves);
+  const fractionalPart = params.octaves - integerOctaves;
+
+  // Generate base noise with enhanced multi-scale approach
   for(let i = 0; i < positionAttr.count; i++) {
     const x = positionAttr.getX(i);
     const y = positionAttr.getY(i);
@@ -52,32 +59,26 @@ export const generateTerrain = (params, noise2D, erosionKernel) => {
     let currentAmplitude = 1;
     let currentFrequency = params.frequency;
 
-    // Handle fractional octaves
-    const integerOctaves = Math.floor(params.octaves);
-    const fractionalPart = params.octaves - integerOctaves;
-
-    // Add directional bias for dune formation
-    const windDirection = Math.PI / 4; // 45-degree wind direction
-    const dirX = Math.cos(windDirection);
-    const dirY = Math.sin(windDirection);
-    
-    // Project coordinates along wind direction for primary dune ridges
+    // Project coordinates along wind direction for primary mountain ranges
     const projectedDist = x * dirX + y * dirY;
     
-    // Generate base dune pattern
-    let dunePattern = Math.sin(projectedDist * currentFrequency * 2) * 0.5;
-    // Add asymmetry to create steeper slip faces
-    dunePattern = dunePattern > 0 ? Math.pow(dunePattern, 1.5) : Math.pow(Math.abs(dunePattern), 0.7) * -1;
+    // Enhanced mountain range formation
+    let mountainPattern = Math.sin(projectedDist * currentFrequency * 2) * 0.5;
+    // Add asymmetry to create steeper mountain faces
+    mountainPattern = mountainPattern > 0 
+      ? Math.pow(mountainPattern, 1.5) 
+      : Math.pow(Math.abs(mountainPattern), 0.7) * -1;
     
     // Add varying heights and secondary features
     for(let o = 0; o < integerOctaves; o++) {
       let nx = x * currentFrequency;
       let ny = y * currentFrequency;
 
-      // Add perpendicular variation for dune crests
+      // Add perpendicular variation for mountain crests
       const perpDist = -x * dirY + y * dirX;
       const crestVariation = Math.sin(perpDist * currentFrequency * 0.5) * 0.3;
 
+      // Enhanced domain warping for more natural terrain
       if (params.useDomainWarp && o > 0) {
         if (params.warpType === 'fractal') {
           let warpX = 0, warpY = 0;
@@ -89,7 +90,7 @@ export const generateTerrain = (params, noise2D, erosionKernel) => {
             amp *= 0.5;
             freq *= 2;
           }
-          // Align warping with wind direction
+          // Align warping with wind direction for more natural mountain formation
           const alignedWarp = (warpX * dirX + warpY * dirY) * 1.5;
           nx += alignedWarp * params.warpStrength * currentFrequency;
           ny += alignedWarp * params.warpStrength * currentFrequency;
@@ -102,12 +103,19 @@ export const generateTerrain = (params, noise2D, erosionKernel) => {
 
       let sample = noise2D(nx, ny, currentFrequency);
       
-      // Modify noise to enhance dune characteristics
-      sample = (sample + crestVariation) * (1 + Math.abs(dunePattern));
+      // Enhanced mountain characteristics
+      sample = (sample + crestVariation) * (1 + Math.abs(mountainPattern));
       
       if (params.ridged) {
         sample = params.ridgedOffset - Math.abs(sample);
         sample *= sample;
+      }
+
+      // Add micro-terrain features
+      if (o > 2) {
+        const microScale = currentFrequency * 4;
+        const microNoise = noise2D(nx * microScale, ny * microScale) * 0.1;
+        sample += microNoise;
       }
 
       noiseValue += sample * currentAmplitude;
@@ -116,7 +124,7 @@ export const generateTerrain = (params, noise2D, erosionKernel) => {
       currentFrequency *= params.lacunarity;
     }
 
-    // Handle fractional octaves with dune characteristics
+    // Handle fractional octaves with enhanced mountain characteristics
     if (fractionalPart > 0) {
       let nx = x * currentFrequency;
       let ny = y * currentFrequency;
@@ -148,19 +156,24 @@ export const generateTerrain = (params, noise2D, erosionKernel) => {
 
       let sample = noise2D(nx, ny, currentFrequency);
       
-      // Apply same dune characteristics to fractional octave
-      sample = (sample + crestVariation) * (1 + Math.abs(dunePattern));
+      // Apply same mountain characteristics to fractional octave
+      sample = (sample + crestVariation) * (1 + Math.abs(mountainPattern));
       
       if (params.ridged) {
         sample = params.ridgedOffset - Math.abs(sample);
         sample *= sample;
       }
 
+      // Add micro-terrain features to fractional octave
+      const microScale = currentFrequency * 4;
+      const microNoise = noise2D(nx * microScale, ny * microScale) * 0.1;
+      sample += microNoise;
+
       noiseValue += sample * currentAmplitude * fractionalPart;
       amplitudeSum += currentAmplitude * fractionalPart;
     }
 
-    // Apply final height adjustment with dune characteristics
+    // Apply final height adjustment with enhanced mountain characteristics
     const finalHeight = (noiseValue / amplitudeSum * params.amplitude);
     positions[i * 3 + 2] = finalHeight;
   }
@@ -183,8 +196,25 @@ export const generateTerrain = (params, noise2D, erosionKernel) => {
 
 const applyErosion = (positions, width, height, params, erosionKernel) => {
   const tempPositions = new Float32Array(positions);
+  const waterMap = new Float32Array(positions.length / 3);
+  const sedimentMap = new Float32Array(positions.length / 3);
+  const velocityMap = new Float32Array(positions.length / 3);
   
+  // Initialize water and sediment maps
+  for (let i = 0; i < waterMap.length; i++) {
+    waterMap[i] = 0.0;
+    sedimentMap[i] = 0.0;
+    velocityMap[i] = 0.0;
+  }
+
+  // Enhanced erosion simulation with more visible effects
   for (let iter = 0; iter < params.erosionIterations; iter++) {
+    // Simulate rainfall with increased intensity
+    for (let i = 0; i < waterMap.length; i++) {
+      waterMap[i] += (params.rainRate || 0.01) * 2.0; // Doubled rainfall
+    }
+
+    // Process each cell
     for (let i = 0; i < positions.length; i += 3) {
       const x = (i / 3) % width;
       const y = Math.floor((i / 3) / width);
@@ -195,52 +225,120 @@ const applyErosion = (positions, width, height, params, erosionKernel) => {
       const centerIdx = y * width + x;
       const centerZ = positions[centerIdx * 3 + 2];
       
+      // Calculate height differences and slopes with enhanced sensitivity
+      let maxSlope = 0;
+      let flowDir = { x: 0, y: 0 };
       let totalDiff = 0;
       let totalWeight = 0;
       
-      for (const {x: dx, y: dy, weight} of erosionKernel) {
-        if (dx === 0 && dy === 0) continue;
+      // Enhanced slope calculation with 8-directional flow
+      const directions = [
+        {x: -1, y: -1}, {x: 0, y: -1}, {x: 1, y: -1},
+        {x: -1, y: 0},                 {x: 1, y: 0},
+        {x: -1, y: 1},  {x: 0, y: 1},  {x: 1, y: 1}
+      ];
+      
+      for (const dir of directions) {
+        const nx = x + dir.x;
+        const ny = y + dir.y;
+        if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
         
-        const nx = x + dx;
-        const ny = y + dy;
         const nIdx = ny * width + nx;
         const nZ = positions[nIdx * 3 + 2];
+        const heightDiff = centerZ - nZ;
+        const dist = Math.sqrt(dir.x * dir.x + dir.y * dir.y);
+        const slope = heightDiff / dist;
         
-        totalDiff += (centerZ - nZ) * weight;
-        totalWeight += weight;
+        if (slope > maxSlope) {
+          maxSlope = slope;
+          flowDir = dir;
+        }
+        
+        totalDiff += heightDiff;
+        totalWeight += 1;
       }
       
       const avgDiff = totalDiff / totalWeight;
       
-      // eslint-disable-next-line default-case
+      // Enhanced erosion types with more visible effects
       switch(params.erosionType) {
-        case 'hydraulic':
-          if (avgDiff > 0) {
-            tempPositions[centerIdx * 3 + 2] -= params.erosionFactor * avgDiff;
+        case 'hydraulic': {
+          // Calculate water flow with increased impact
+          const waterAmount = waterMap[centerIdx];
+          const velocity = velocityMap[centerIdx];
+          
+          // Enhanced erosion based on water amount and velocity
+          if (waterAmount > 0 && maxSlope > 0) {
+            // Increased erosion factor for more visible effects
+            const erosionAmount = Math.min(
+              waterAmount * velocity * params.erosionFactor * 3.0,
+              maxSlope * params.erosionFactor * 2.0
+            );
+            
+            // Update height and sediment with more dramatic changes
+            tempPositions[centerIdx * 3 + 2] -= erosionAmount;
+            sedimentMap[centerIdx] += erosionAmount;
+            
+            // Enhanced water flow
+            const flowAmount = waterAmount * 0.2; // Increased flow rate
+            const targetIdx = (y + flowDir.y) * width + (x + flowDir.x);
+            waterMap[targetIdx] += flowAmount;
+            waterMap[centerIdx] -= flowAmount;
+            
+            // More dynamic velocity changes
+            velocityMap[centerIdx] = Math.max(0, velocity - 0.05);
+            velocityMap[targetIdx] = Math.min(1, velocity + maxSlope * 0.2);
           }
           break;
-          
-        case 'thermal':
-          if (avgDiff > 0.1) {
-            tempPositions[centerIdx * 3 + 2] -= params.erosionFactor * 0.5;
+        }
+        
+        case 'thermal': {
+          if (avgDiff > 0.05) { // Lowered threshold for more visible effects
+            // Enhanced thermal erosion with more dramatic changes
+            const thermalFactor = params.erosionFactor * (1 - Math.exp(-avgDiff * 2.0));
+            const erosionAmount = thermalFactor * 1.0; // Doubled effect
+            
+            tempPositions[centerIdx * 3 + 2] -= erosionAmount;
+            
+            // More pronounced material distribution
             for (const {x: dx, y: dy, weight} of erosionKernel) {
               if (dx === 0 && dy === 0) continue;
               const nIdx = (y + dy) * width + (x + dx);
-              tempPositions[nIdx * 3 + 2] += params.erosionFactor * 0.5 * (weight / totalWeight);
+              tempPositions[nIdx * 3 + 2] += erosionAmount * (weight / totalWeight) * 1.5;
             }
           }
           break;
-          
-        case 'tectonic':
-          if (Math.random() > 0.9) {
-            const displacement = (Math.random() * 2 - 1) * params.erosionFactor;
-            tempPositions[centerIdx * 3 + 2] += displacement;
+        }
+        
+        case 'tectonic': {
+          if (Math.random() > 0.95) { // Increased frequency
+            // More dramatic tectonic movement
+            const faultDirection = Math.random() > 0.5 ? 1 : -1;
+            const displacement = faultDirection * params.erosionFactor * (1.0 + Math.random());
+            
+            // Enhanced fault line effect
+            for (let dy = -params.erosionRadius; dy <= params.erosionRadius; dy++) {
+              const ny = y + dy;
+              if (ny < 0 || ny >= height) continue;
+              
+              const nIdx = ny * width + x;
+              // More pronounced fault line
+              const faultIntensity = 1 - Math.pow(Math.abs(dy) / params.erosionRadius, 2);
+              tempPositions[nIdx * 3 + 2] += displacement * faultIntensity;
+            }
           }
           break;
+        }
       }
     }
     
+    // Update positions
     positions.set(tempPositions);
+    
+    // Slower evaporation for more sustained effects
+    for (let i = 0; i < waterMap.length; i++) {
+      waterMap[i] *= 0.98; // Reduced evaporation rate
+    }
   }
 };
 

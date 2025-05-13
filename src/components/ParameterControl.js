@@ -9,7 +9,8 @@ const ParameterControl = ({
   options, 
   min, 
   max, 
-  step 
+  step,
+  description 
 }) => {
   const inputStyle = { 
     width: '100%',
@@ -24,11 +25,25 @@ const ParameterControl = ({
     width: '60px',
     marginLeft: '10px'
   };
+
+  const labelStyle = {
+    display: 'block',
+    marginBottom: '5px',
+    color: '#d4d4d4'
+  };
+
+  const descriptionStyle = {
+    fontSize: '0.8em',
+    color: '#888',
+    marginTop: '2px',
+    marginBottom: '5px'
+  };
   
   return (
     <div style={{ marginBottom: '15px' }}>
-      <label style={{ display: 'block', marginBottom: '5px', color: '#d4d4d4' }}>
-        {label}:
+      <label style={labelStyle}>
+        {label}
+        {description && <div style={descriptionStyle}>{description}</div>}
         {type === 'range' && (
           <div style={{ display: 'flex', alignItems: 'center', marginTop: '5px' }}>
             <input 
@@ -58,6 +73,7 @@ const ParameterControl = ({
           type="number" 
           min={min} 
           max={max} 
+          step={step}
           value={value} 
           onChange={e => onChange(e.target.value)} 
           style={inputStyle} 
@@ -101,7 +117,7 @@ const ParameterControl = ({
 
 ParameterControl.propTypes = {
   label: PropTypes.string.isRequired,
-  type: PropTypes.oneOf(['range', 'checkbox', 'select']).isRequired,
+  type: PropTypes.oneOf(['range', 'number', 'checkbox', 'select', 'color']).isRequired,
   value: PropTypes.oneOfType([
     PropTypes.number,
     PropTypes.string,
@@ -116,14 +132,16 @@ ParameterControl.propTypes = {
   ),
   min: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
   max: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
-  step: PropTypes.oneOfType([PropTypes.number, PropTypes.string])
+  step: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
+  description: PropTypes.string
 };
 
 ParameterControl.defaultProps = {
   options: [],
   min: undefined,
   max: undefined,
-  step: undefined
+  step: undefined,
+  description: undefined
 };
 
 export default ParameterControl; 
