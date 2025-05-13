@@ -101,6 +101,133 @@ const SettingsPanel = ({ params, onParamChange, onReset }) => {
         </>
       ))}
 
+      {renderSection('Terrain Detail', (
+        <>
+          <ParameterControl
+            label="Base Displacement Scale"
+            type="range"
+            min={0.0}
+            max={2.0}
+            step={0.1}
+            value={params.displacementScale}
+            onChange={(value) => handleParamChange('displacementScale', value)}
+          />
+          <ParameterControl
+            label="Base Displacement Roughness"
+            type="range"
+            min={0.0}
+            max={1.0}
+            step={0.05}
+            value={params.displacementRoughness}
+            onChange={(value) => handleParamChange('displacementRoughness', value)}
+          />
+          <ParameterControl
+            label="Detail Scale"
+            type="range"
+            min={0.0}
+            max={1.0}
+            step={0.05}
+            value={params.detailScale}
+            onChange={(value) => handleParamChange('detailScale', value)}
+          />
+          <ParameterControl
+            label="Detail Roughness"
+            type="range"
+            min={0.0}
+            max={1.0}
+            step={0.05}
+            value={params.detailRoughness}
+            onChange={(value) => handleParamChange('detailRoughness', value)}
+          />
+          <ParameterControl
+            label="Detail Frequency"
+            type="range"
+            min={1.0}
+            max={8.0}
+            step={0.5}
+            value={params.detailFrequency}
+            onChange={(value) => handleParamChange('detailFrequency', value)}
+          />
+          <ParameterControl
+            label="Detail Persistence"
+            type="range"
+            min={0.0}
+            max={1.0}
+            step={0.05}
+            value={params.detailPersistence}
+            onChange={(value) => handleParamChange('detailPersistence', value)}
+          />
+          <ParameterControl
+            label="Micro Scale"
+            type="range"
+            min={0.0}
+            max={1.0}
+            step={0.05}
+            value={params.microScale}
+            onChange={(value) => handleParamChange('microScale', value)}
+          />
+          <ParameterControl
+            label="Micro Roughness"
+            type="range"
+            min={0.0}
+            max={1.0}
+            step={0.05}
+            value={params.microRoughness}
+            onChange={(value) => handleParamChange('microRoughness', value)}
+          />
+          <ParameterControl
+            label="Micro Frequency"
+            type="range"
+            min={1.0}
+            max={16.0}
+            step={0.5}
+            value={params.microFrequency}
+            onChange={(value) => handleParamChange('microFrequency', value)}
+          />
+          <ParameterControl
+            label="Micro Persistence"
+            type="range"
+            min={0.0}
+            max={1.0}
+            step={0.05}
+            value={params.microPersistence}
+            onChange={(value) => handleParamChange('microPersistence', value)}
+          />
+        </>
+      ))}
+
+      {renderSection('Level of Detail', (
+        <>
+          <ParameterControl
+            label="Detail Level"
+            type="range"
+            min={0}
+            max={3}
+            step={1}
+            value={params.lodLevel}
+            onChange={(value) => handleParamChange('lodLevel', value)}
+          />
+          <ParameterControl
+            label="Max Detail Levels"
+            type="range"
+            min={1}
+            max={5}
+            step={1}
+            value={params.maxLodLevel}
+            onChange={(value) => handleParamChange('maxLodLevel', value)}
+          />
+          <ParameterControl
+            label="Detail Transition Distance"
+            type="range"
+            min={50}
+            max={500}
+            step={10}
+            value={params.lodTransitionDistance}
+            onChange={(value) => handleParamChange('lodTransitionDistance', value)}
+          />
+        </>
+      ))}
+
       {renderSection('Texturing', (
         <>
           <ParameterControl
@@ -154,34 +281,16 @@ const SettingsPanel = ({ params, onParamChange, onReset }) => {
             min={0.5}
             max={6.0}
             step={0.1}
-            value={params.textureResolution || 1.0}
+            value={params.textureResolution}
             onChange={(value) => handleParamChange('textureResolution', value)}
           />
           <ParameterControl
-            label="Gravel Intensity"
+            label="Sediment Curvature"
             type="range"
-            min={0}
-            max={1}
-            step={0.01}
-            value={params.gravelIntensity || 0.5}
-            onChange={(value) => handleParamChange('gravelIntensity', value)}
-          />
-          <ParameterControl
-            label="Gravel Scale"
-            type="range"
-            min={2}
-            max={32}
+            min={0.0}
+            max={2.0}
             step={0.1}
-            value={params.gravelScale || 12.0}
-            onChange={(value) => handleParamChange('gravelScale', value)}
-          />
-          <ParameterControl
-            label="Sediment Curvature Intensity"
-            type="range"
-            min={0}
-            max={2}
-            step={0.01}
-            value={params.sedimentCurvatureIntensity || 0.5}
+            value={params.sedimentCurvatureIntensity}
             onChange={(value) => handleParamChange('sedimentCurvatureIntensity', value)}
           />
         </>
@@ -257,7 +366,20 @@ SettingsPanel.propTypes = {
     waterLevel: PropTypes.number.isRequired,
     sunIntensity: PropTypes.number.isRequired,
     sunElevation: PropTypes.number.isRequired,
-    sunAzimuth: PropTypes.number.isRequired
+    sunAzimuth: PropTypes.number.isRequired,
+    displacementScale: PropTypes.number.isRequired,
+    displacementRoughness: PropTypes.number.isRequired,
+    detailScale: PropTypes.number.isRequired,
+    detailRoughness: PropTypes.number.isRequired,
+    detailFrequency: PropTypes.number.isRequired,
+    detailPersistence: PropTypes.number.isRequired,
+    microScale: PropTypes.number.isRequired,
+    microRoughness: PropTypes.number.isRequired,
+    microFrequency: PropTypes.number.isRequired,
+    microPersistence: PropTypes.number.isRequired,
+    lodLevel: PropTypes.number.isRequired,
+    maxLodLevel: PropTypes.number.isRequired,
+    lodTransitionDistance: PropTypes.number.isRequired
   }).isRequired,
   onParamChange: PropTypes.func.isRequired,
   onReset: PropTypes.func.isRequired

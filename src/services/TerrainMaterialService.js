@@ -10,20 +10,87 @@ varying vec2 vUv;
 varying vec3 vTangent;
 varying vec3 vBitangent;
 
+uniform sampler2D displacementMap;
+uniform sampler2D detailDisplacementMap;
+uniform sampler2D microDisplacementMap;
+uniform float displacementScale;
+uniform float displacementBias;
+uniform float detailDisplacementScale;
+uniform float microDisplacementScale;
+uniform float detailFrequency;
+uniform float microFrequency;
+
+// Noise functions for procedural displacement
+float hash(vec2 p) {
+    p = 50.0 * fract(p * 0.3183099 + vec2(0.71, 0.113));
+    return -1.0 + 2.0 * fract(p.x * p.y * (p.x + p.y));
+}
+
+float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+        u.y
+    );
+}
+
+float fbm(vec2 p) {
+    float value = 0.0;
+    float amplitude = 0.5;
+    float frequency = 1.0;
+    float lacunarity = 2.0;
+    float persistence = 0.5;
+    
+    for(int i = 0; i < 8; i++) {
+        value += amplitude * noise(p * frequency);
+        frequency *= lacunarity;
+        amplitude *= persistence;
+    }
+    return value;
+}
+
 void main() {
     vNormal = normalize(normalMatrix * normal);
     vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+    
+    // Base displacement from height map
+    float baseDisplacement = texture2D(displacementMap, uv).r;
+    baseDisplacement = baseDisplacement * displacementScale + displacementBias;
+    
+    // Detail displacement for medium-scale features
+    float detailDisplacement = texture2D(detailDisplacementMap, uv * detailFrequency).r;
+    detailDisplacement = detailDisplacement * detailDisplacementScale;
+    
+    // Micro displacement for small-scale features
+    float microDisplacement = texture2D(microDisplacementMap, uv * microFrequency).r;
+    microDisplacement = microDisplacement * microDisplacementScale;
+    
+    // Procedural displacement for additional detail
+    float proceduralDetail = fbm(uv * 10.0) * 0.1;
+    
+    // Combine all displacement layers
+    float totalDisplacement = baseDisplacement + detailDisplacement + microDisplacement + proceduralDetail;
+    
+    // Apply displacement along normal direction
+    worldPosition.xyz += vNormal * totalDisplacement;
+    
     vWorldPosition = worldPosition.xyz;
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
     vViewPosition = -mvPosition.xyz;
     vDisplacedPosition = worldPosition.xyz;
     vSlope = 1.0 - abs(vNormal.y);
     vUv = uv;
+    
+    // Calculate tangent space
     vec3 tangent = normalize(vec3(modelMatrix * vec4(1.0, 0.0, 0.0, 0.0)));
     vec3 bitangent = normalize(vec3(modelMatrix * vec4(0.0, 0.0, 1.0, 0.0)));
     vTangent = tangent;
     vBitangent = bitangent;
-    gl_Position = projectionMatrix * mvPosition;
+    
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 `;
 
@@ -410,6 +477,166 @@ void main() {
 }
 `;
 
+// JavaScript implementations of noise functions for displacement map generation
+const hash = (x, y) => {
+    const p = 50.0 * (x * 0.3183099 + y * 0.113 + 0.71);
+    return -1.0 + 2.0 * ((p * p * (p + p)) % 1);
+};
+
+const noise = (x, y) => {
+    const i = Math.floor(x);
+    const j = Math.floor(y);
+    const f = { x: x - i, y: y - j };
+    
+    // Cubic interpolation
+    const u = {
+        x: f.x * f.x * (3.0 - 2.0 * f.x),
+        y: f.y * f.y * (3.0 - 2.0 * f.y)
+    };
+    
+    return (
+        (hash(i, j) * (1 - u.x) * (1 - u.y) +
+        hash(i + 1, j) * u.x * (1 - u.y) +
+        hash(i, j + 1) * (1 - u.x) * u.y +
+        hash(i + 1, j + 1) * u.x * u.y)
+    );
+};
+
+const fbm = (x, y, octaves = 8, lacunarity = 2.0, persistence = 0.5) => {
+    let value = 0.0;
+    let amplitude = 0.5;
+    let frequency = 1.0;
+    
+    for (let i = 0; i < octaves; i++) {
+        value += amplitude * noise(x * frequency, y * frequency);
+        frequency *= lacunarity;
+        amplitude *= persistence;
+    }
+    
+    return value;
+};
+
+export const generateDisplacementMap = (params = {}) => {
+    const {
+        width = 1024,
+        height = 1024,
+        scale = 1.0,
+        detailScale = 0.1,
+        microDetailScale = 0.5
+    } = params;
+
+    // Generate base displacement map
+    const baseMap = generateNoiseMap(width, height, scale);
+    
+    // Generate detail displacement map
+    const detailMap = generateNoiseMap(width, height, scale * detailScale);
+    
+    // Generate micro displacement map
+    const microMap = generateNoiseMap(width, height, scale * microDetailScale);
+    
+    return {
+        baseMap,
+        detailMap,
+        microMap
+    };
+};
+
+const generateNoiseMap = (width, height, scale) => {
+    const map = new Float32Array(width * height);
+    
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            const u = x / width;
+            const v = y / height;
+            map[y * width + x] = fbm(u * scale, v * scale);
+        }
+    }
+    
+    return map;
+};
+
+export const applyGeometricDisplacement = (geometry, params = {}) => {
+    const {
+        // Base displacement controls
+        displacementScale = 1.0,
+        displacementRoughness = 0.5,
+        
+        // Detail layer controls
+        detailScale = 0.1,
+        detailRoughness = 0.3,
+        detailFrequency = 4.0,
+        detailPersistence = 0.5,
+        
+        // Micro detail controls
+        microScale = 0.5,
+        microRoughness = 0.2,
+        microFrequency = 8.0,
+        microPersistence = 0.3,
+        
+        // LOD controls
+        lodLevel = 0,
+        maxLodLevel = 3,
+        lodTransitionDistance = 100
+    } = params;
+
+    const positions = geometry.attributes.position.array;
+    const normals = geometry.attributes.normal.array;
+    const uvs = geometry.attributes.uv.array;
+
+    // Calculate LOD factor (0 to 1, where 0 is highest detail)
+    const lodFactor = Math.min(lodLevel / maxLodLevel, 1.0);
+    
+    // Adjust detail levels based on LOD
+    const effectiveDetailScale = detailScale * (1.0 - lodFactor * 0.7);
+    const effectiveMicroScale = microScale * (1.0 - lodFactor * 0.9);
+    const effectiveDetailFrequency = detailFrequency * (1.0 - lodFactor * 0.5);
+    const effectiveMicroFrequency = microFrequency * (1.0 - lodFactor * 0.7);
+
+    // Create noise maps for different detail levels
+    const detailNoiseMap = generateNoiseMap(1024, 1024, effectiveDetailFrequency);
+    const microNoiseMap = generateNoiseMap(1024, 1024, effectiveMicroFrequency);
+
+    // Apply displacement to each vertex
+    for (let i = 0; i < positions.length; i += 3) {
+        const x = positions[i];
+        const y = positions[i + 1];
+        const z = positions[i + 2];
+        
+        // Get UV coordinates
+        const u = uvs[i / 3 * 2];
+        const v = uvs[i / 3 * 2 + 1];
+
+        // Calculate base displacement with roughness
+        const baseDisplacement = fbm(x * displacementScale, z * displacementScale) * displacementRoughness;
+        
+        // Calculate detail displacement with persistence
+        const detailDisplacement = fbm(x * effectiveDetailFrequency, z * effectiveDetailFrequency) * 
+                                 detailRoughness * detailPersistence;
+        
+        // Calculate micro displacement with persistence
+        const microDisplacement = fbm(x * effectiveMicroFrequency, z * effectiveMicroFrequency) * 
+                                microRoughness * microPersistence;
+        
+        // Combine displacements with LOD-aware scaling
+        const totalDisplacement = 
+            baseDisplacement +
+            detailDisplacement * effectiveDetailScale +
+            microDisplacement * effectiveMicroScale;
+
+        // Apply displacement along normal direction
+        positions[i + 1] += totalDisplacement;
+    }
+
+    // Update normals after displacement
+    geometry.computeVertexNormals();
+    
+    // Update the geometry
+    geometry.attributes.position.needsUpdate = true;
+    geometry.attributes.normal.needsUpdate = true;
+    
+    return geometry;
+};
+
 export const createTerrainMaterial = (params = {}) => {
     const {
         heightScale = 0.5,
@@ -420,16 +647,8 @@ export const createTerrainMaterial = (params = {}) => {
         normalStrength = 0.5,
         specularIntensity = 0.3,
         roughness = 0.7,
-        detailScale = 0.1,
-        microDetailScale = 0.5,
         textureResolution = 1.0,
-        gravelIntensity = 0.5,
-        gravelScale = 12.0,
-        sedimentCurvatureIntensity = 0.5,
-        erosionIntensity = 0.5,
-        drainageIntensity = 0.7,
-        seasonalVariation = 0.2,
-        colorVariation = 0.3
+        sedimentCurvatureIntensity = 0.5
     } = params;
 
     const material = new THREE.ShaderMaterial({
@@ -442,16 +661,8 @@ export const createTerrainMaterial = (params = {}) => {
             normalStrength: { value: normalStrength },
             specularIntensity: { value: specularIntensity },
             roughness: { value: roughness },
-            detailScale: { value: detailScale },
-            microDetailScale: { value: microDetailScale },
             textureResolution: { value: textureResolution },
-            gravelIntensity: { value: gravelIntensity },
-            gravelScale: { value: gravelScale },
-            sedimentCurvatureIntensity: { value: sedimentCurvatureIntensity },
-            erosionIntensity: { value: erosionIntensity },
-            drainageIntensity: { value: drainageIntensity },
-            seasonalVariation: { value: seasonalVariation },
-            colorVariation: { value: colorVariation }
+            sedimentCurvatureIntensity: { value: sedimentCurvatureIntensity }
         },
         vertexShader,
         fragmentShader,

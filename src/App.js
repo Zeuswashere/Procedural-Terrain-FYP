@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import SettingsPanel from './components/SettingsPanel';
 import PresetPanel from './components/PresetPanel';
 import { createImprovedNoise2D, createErosionKernel, generateTerrain } from './services/TerrainGeneratorService';
-import { createTerrainMaterial, createWaterPlane } from './services/TerrainMaterialService';
+import { createTerrainMaterial, createWaterPlane, applyGeometricDisplacement } from './services/TerrainMaterialService';
 import usePersistentState from './hooks/usePersistentState';
 import Water from './components/Water';
 
@@ -26,15 +26,22 @@ const defaultParams = {
   gain: 0.5,
   seed: Math.random() * 1000,
   
-  // Ridge formation
-  useRidges: false,
-  ridgeScale: 0.02,
-  ridgeSharpness: 2.0,
+  // Displacement parameters
+  displacementScale: 1.0,
+  displacementRoughness: 0.5,
+  detailScale: 0.1,
+  detailRoughness: 0.3,
+  detailFrequency: 4.0,
+  detailPersistence: 0.5,
+  microScale: 0.5,
+  microRoughness: 0.2,
+  microFrequency: 8.0,
+  microPersistence: 0.3,
   
-  // FBM modifications
-  useFBM: true,
-  fbmScale: 0.02,
-  fbmOctaves: 4,
+  // LOD parameters
+  lodLevel: 0,
+  maxLodLevel: 3,
+  lodTransitionDistance: 100,
   
   // Progressive erosion
   waterLevel: 0.0,
@@ -60,14 +67,13 @@ const defaultParams = {
   moistureScale: 0.8,
   moistureNoiseScale: 0.05,
   terrainBlendSharpness: 1.5,
+  textureResolution: 1.0,
+  sedimentCurvatureIntensity: 0.5,
   
   // Water parameters
   enableWater: false,
   waterColor: new THREE.Color(0x0077be),
-  waterOpacity: 0.8,
-  
-  // Texture resolution
-  textureResolution: 1.0
+  waterOpacity: 0.8
 };
 
 function TerrainGenerator() {
@@ -75,7 +81,50 @@ function TerrainGenerator() {
 
   const noise2D = useMemo(() => createImprovedNoise2D(params.seed), [params.seed]);
   const erosionKernel = useMemo(() => createErosionKernel(params.erosionRadius), [params.erosionRadius]);
-  const terrainGeometry = useMemo(() => generateTerrain(params, noise2D, erosionKernel), [params, noise2D, erosionKernel]);
+  
+  // Generate base terrain geometry
+  const baseGeometry = useMemo(() => generateTerrain(params, noise2D, erosionKernel), [params, noise2D, erosionKernel]);
+  
+  // Apply geometric displacement to the terrain
+  const terrainGeometry = useMemo(() => {
+    return applyGeometricDisplacement(baseGeometry, {
+      // Base displacement
+      displacementScale: params.displacementScale,
+      displacementRoughness: params.displacementRoughness,
+      
+      // Detail layer
+      detailScale: params.detailScale,
+      detailRoughness: params.detailRoughness,
+      detailFrequency: params.detailFrequency,
+      detailPersistence: params.detailPersistence,
+      
+      // Micro detail
+      microScale: params.microScale,
+      microRoughness: params.microRoughness,
+      microFrequency: params.microFrequency,
+      microPersistence: params.microPersistence,
+      
+      // LOD
+      lodLevel: params.lodLevel,
+      maxLodLevel: params.maxLodLevel,
+      lodTransitionDistance: params.lodTransitionDistance
+    });
+  }, [
+    baseGeometry,
+    params.displacementScale,
+    params.displacementRoughness,
+    params.detailScale,
+    params.detailRoughness,
+    params.detailFrequency,
+    params.detailPersistence,
+    params.microScale,
+    params.microRoughness,
+    params.microFrequency,
+    params.microPersistence,
+    params.lodLevel,
+    params.maxLodLevel,
+    params.lodTransitionDistance
+  ]);
 
   const terrainMaterial = useMemo(() => {
     return createTerrainMaterial({
@@ -84,10 +133,8 @@ function TerrainGenerator() {
       moistureScale: params.moistureScale,
       moistureNoiseScale: params.moistureNoiseScale,
       terrainBlendSharpness: params.terrainBlendSharpness,
-      textureResolution: params.textureResolution || 1.0,
-      gravelIntensity: params.gravelIntensity || 0.5,
-      gravelScale: params.gravelScale || 12.0,
-      sedimentCurvatureIntensity: params.sedimentCurvatureIntensity || 0.5
+      textureResolution: params.textureResolution,
+      sedimentCurvatureIntensity: params.sedimentCurvatureIntensity
     });
   }, [
     params.heightScale,
@@ -96,8 +143,6 @@ function TerrainGenerator() {
     params.moistureNoiseScale,
     params.terrainBlendSharpness,
     params.textureResolution,
-    params.gravelIntensity,
-    params.gravelScale,
     params.sedimentCurvatureIntensity
   ]);
 
