@@ -1,8 +1,14 @@
-// eslint-disable-next-line no-unused-vars
+// Constants for camera, helpers, and shadow
+const CAMERA_POSITION = [15, 15, 15];
+const CAMERA_FOV = 50;
+const GRID_HELPER_ARGS = [20, 20, '#444', '#222'];
+const AXES_HELPER_ARGS = [5];
+const SHADOW_MAP_SIZE = [2048, 2048];
+
 import React, { useMemo } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
-import * as THREE from 'three';
+import { Color } from 'three';
 import SettingsPanel from './components/SettingsPanel';
 import PresetPanel from './components/PresetPanel';
 import { createImprovedNoise2D, createErosionKernel, generateTerrain } from './services/TerrainGeneratorService';
@@ -26,22 +32,12 @@ const defaultParams = {
   gain: 0.5,
   seed: Math.random() * 1000,
   
-  // Enhanced mountain formation
-  useRidges: true,
-  ridgeScale: 0.02,
-  ridgeSharpness: 2.0,
-  mountainAsymmetry: 1.8,
-  
   // Domain warping
   useDomainWarp: true,
   warpType: 'fractal',
   warpStrength: 0.5,
   warpFrequency: 0.02,
   warpIterations: 3,
-  
-  // Micro-terrain features
-  microDetailScale: 4.0,
-  microDetailStrength: 0.1,
   
   // Progressive erosion
   waterLevel: 0.0,
@@ -70,34 +66,21 @@ const defaultParams = {
   
   // Water parameters
   enableWater: false,
-  waterColor: new THREE.Color(0x0077be),
-  waterOpacity: 0.8,
   
   // Texture resolution
   textureResolution: 1.0,
   
   // Enhanced erosion parameters
-  rainRate: 0.02,
-  evaporationRate: 0.98,
-  sedimentCapacity: 0.2,
-  depositionRate: 0.2,
-
-  // Enhanced material parameters
-  snowHeight: 0.8,
-  snowSharpness: 1.0,
-  vegetationDensity: 0.7,
-  rockVariation: 0.2,
-  normalStrength: 0.5,
-  specularIntensity: 0.3,
-  roughness: 0.7,
-  detailScale: 0.1,
   gravelIntensity: 0.5,
   gravelScale: 12.0,
   sedimentCurvatureIntensity: 0.5
 };
 
-function TerrainGenerator() {
+function App() {
   const [params, setParams] = usePersistentState('terrainParams', defaultParams);
+
+  // Helper to convert degrees to radians
+  const toRad = deg => (deg * Math.PI) / 180;
 
   const noise2D = useMemo(() => createImprovedNoise2D(params.seed), [params.seed]);
   const erosionKernel = useMemo(() => createErosionKernel(params.erosionRadius), [params.erosionRadius]);
@@ -175,17 +158,17 @@ function TerrainGenerator() {
       <PresetPanel onSelectPreset={handlePresetSelect} />
       
       <div style={{ flex: 1, position: 'relative' }}>
-        <Canvas shadows camera={{ position: [15, 15, 15], fov: 50 }} localClippingEnabled={true}>
+        <Canvas shadows camera={{ position: CAMERA_POSITION, fov: CAMERA_FOV }} localClippingEnabled={true}>
           <ambientLight intensity={params.sunIntensity * 0.2} />
           <directionalLight
             intensity={params.sunIntensity}
             position={[
-              Math.cos(params.sunAzimuth) * Math.cos(params.sunElevation),
-              Math.sin(params.sunElevation),
-              Math.sin(params.sunAzimuth) * Math.cos(params.sunElevation)
+              Math.cos(toRad(params.sunAzimuth)) * Math.cos(toRad(params.sunElevation)),
+              Math.sin(toRad(params.sunElevation)),
+              Math.sin(toRad(params.sunAzimuth)) * Math.cos(toRad(params.sunElevation))
             ]}
             castShadow
-            shadowMapSize={[2048, 2048]}
+            shadowMapSize={SHADOW_MAP_SIZE}
           />
 
           {/* eslint-disable-next-line react/no-unknown-property */}
@@ -193,9 +176,9 @@ function TerrainGenerator() {
           {waterPlane && <Water object={waterPlane} />}
 
           {/* eslint-disable-next-line react/no-unknown-property */}
-          <gridHelper args={[20, 20, '#444', '#222']} />
+          <gridHelper args={GRID_HELPER_ARGS} />
           {/* eslint-disable-next-line react/no-unknown-property */}
-          <axesHelper args={[5]} />
+          <axesHelper args={AXES_HELPER_ARGS} />
           <OrbitControls enableZoom enableRotate enablePan />
         </Canvas>
       </div>
@@ -203,4 +186,4 @@ function TerrainGenerator() {
   );
 }
 
-export default TerrainGenerator;
+export default App;
