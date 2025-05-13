@@ -36,7 +36,11 @@ float hash(vec2 p) {
 float noise(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
+    
+    // Improved cubic interpolation
     vec2 u = f * f * (3.0 - 2.0 * f);
+    vec2 u2 = f * f * f * (f * (f * 6.0 - 15.0) + 10.0); // Quintic interpolation
+    
     return mix(
         mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
         mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
@@ -46,16 +50,21 @@ float noise(vec2 p) {
 
 float ridgedNoise(vec2 p) {
     float n = noise(p);
-    return 1.0 - abs(n * 2.0 - 1.0);
+    float ridge = 1.0 - abs(n * 2.0 - 1.0);
+    return ridge * ridge; // Sharper ridges
 }
 
 float fbm(vec2 p) {
     float value = 0.0;
     float amplitude = 0.5;
-    for(int i = 0; i < 6; i++) {
-        value += amplitude * noise(p);
-        p *= 2.0;
-        amplitude *= 0.5;
+    float frequency = 1.0;
+    float lacunarity = 2.0;
+    float persistence = 0.5;
+    
+    for(int i = 0; i < 8; i++) { // Increased octaves for more detail
+        value += amplitude * noise(p * frequency);
+        frequency *= lacunarity;
+        amplitude *= persistence;
     }
     return value;
 }
@@ -63,10 +72,14 @@ float fbm(vec2 p) {
 float ridgedFbm(vec2 p) {
     float value = 0.0;
     float amplitude = 0.5;
-    for(int i = 0; i < 5; i++) {
-        value += amplitude * ridgedNoise(p);
-        p *= 2.0;
-        amplitude *= 0.5;
+    float frequency = 1.0;
+    float lacunarity = 2.0;
+    float persistence = 0.5;
+    
+    for(int i = 0; i < 7; i++) { // Increased octaves
+        value += amplitude * ridgedNoise(p * frequency);
+        frequency *= lacunarity;
+        amplitude *= persistence;
     }
     return value;
 }
@@ -113,23 +126,30 @@ varying vec3 vBitangent;
 float getMoisture(vec3 pos) {
     float baseMoisture = fbm(pos.xz * moistureNoiseScale);
     
-    // Calculate drainage based on slope and height
+    // Enhanced drainage calculation
     float slope = vSlope;
     float height = pos.y * heightScale;
     
-    // Higher areas get less moisture
-    float heightFactor = 1.0 - smoothstep(0.3, 0.8, height);
+    // More realistic height-based moisture distribution
+    float heightFactor = 1.0 - smoothstep(0.2, 0.9, height);
+    float valleyFactor = smoothstep(0.0, 0.3, height) * (1.0 - slope);
     
-    // Steeper slopes drain faster
-    float drainageFactor = 1.0 - smoothstep(0.2, 0.6, slope);
+    // Enhanced slope-based drainage
+    float drainageFactor = 1.0 - smoothstep(0.15, 0.5, slope);
     
-    // Combine factors
-    float moisture = baseMoisture * heightFactor * drainageFactor;
+    // Add micro-climate variations
+    float microClimate = fbm(pos.xz * 0.2) * 0.2;
     
-    // Add seasonal variation (can be controlled via uniform)
+    // Seasonal and time-based variations
     float seasonalVariation = sin(pos.x * 0.1 + pos.z * 0.1) * 0.1 + 0.9;
+    float timeVariation = sin(pos.x * 0.05 + pos.z * 0.05) * 0.05 + 0.95;
     
-    return moisture * moistureScale * seasonalVariation;
+    // Combine all factors
+    float moisture = baseMoisture * heightFactor * drainageFactor * seasonalVariation * timeVariation;
+    moisture = mix(moisture, moisture * 1.2, valleyFactor);
+    moisture += microClimate;
+    
+    return clamp(moisture * moistureScale, 0.0, 1.0);
 }
 
 float getProceduralHeight(vec3 pos) {
@@ -147,31 +167,73 @@ float getCurvatureLaplacian(vec3 pos) {
 }
 
 vec3 getDetailedNormal(vec3 pos, float height) {
+    // Enhanced detail scales with better distribution
     float scale1 = detailScale * textureResolution;
+    float scale2 = microDetailScale * textureResolution;
+    float scale3 = gravelScale * textureResolution;
+    
+    // Primary terrain features
     float h1 = ridgedFbm(pos.xz * scale1);
     float h2 = ridgedFbm((pos.xz + vec2(0.1, 0.0)) * scale1);
     float h3 = ridgedFbm((pos.xz + vec2(0.0, 0.1)) * scale1);
-    float scale2 = microDetailScale * textureResolution;
+    
+    // Micro-detail features
     float m1 = fbm(pos.xz * scale2);
     float m2 = fbm((pos.xz + vec2(0.1, 0.0)) * scale2);
     float m3 = fbm((pos.xz + vec2(0.0, 0.1)) * scale2);
-    float gravelN1 = voronoi(pos.xz * gravelScale * textureResolution);
-    float gravelN2 = voronoi((pos.xz + vec2(0.1, 0.0)) * gravelScale * textureResolution);
-    float gravelN3 = voronoi((pos.xz + vec2(0.0, 0.1)) * gravelScale * textureResolution);
-    float gravelNormalStrength = gravelIntensity * 0.5;
+    
+    // Gravel and small rock features
+    float gravelN1 = voronoi(pos.xz * scale3);
+    float gravelN2 = voronoi((pos.xz + vec2(0.1, 0.0)) * scale3);
+    float gravelN3 = voronoi((pos.xz + vec2(0.0, 0.1)) * scale3);
+    
+    // Enhanced normal strength calculations
+    float primaryNormalStrength = normalStrength;
+    float microNormalStrength = normalStrength * 0.3;
+    float gravelNormalStrength = gravelIntensity * 0.4;
+    
+    // Combine normal components with improved weighting
     vec3 normal = vec3(
-        h1 - h2 + (m1 - m2) * 0.2 + (gravelN1 - gravelN2) * gravelNormalStrength,
+        (h1 - h2) * primaryNormalStrength + 
+        (m1 - m2) * microNormalStrength + 
+        (gravelN1 - gravelN2) * gravelNormalStrength,
         normalStrength,
-        h1 - h3 + (m1 - m3) * 0.2 + (gravelN1 - gravelN3) * gravelNormalStrength
+        (h1 - h3) * primaryNormalStrength + 
+        (m1 - m3) * microNormalStrength + 
+        (gravelN1 - gravelN3) * gravelNormalStrength
     );
+    
+    // Add slope-based normal variation
+    float slope = vSlope;
+    normal.y += slope * 0.2;
+    
+    // Add height-based normal variation
+    float heightFactor = smoothstep(0.0, 1.0, height * heightScale);
+    normal.y += heightFactor * 0.1;
+    
     return normalize(normal);
 }
 
 float getGravelMask(vec3 pos, float slope) {
     float scale = gravelScale * textureResolution;
     float v = voronoi(pos.xz * scale);
-    float flatness = 1.0 - smoothstep(0.2, 0.6, slope);
-    return (1.0 - v) * flatness * gravelIntensity;
+    
+    // Enhanced flatness calculation
+    float flatness = 1.0 - smoothstep(0.15, 0.5, slope);
+    
+    // Add height-based gravel distribution
+    float heightFactor = smoothstep(0.0, 0.3, pos.y * heightScale);
+    
+    // Add moisture-based gravel distribution
+    float moisture = getMoisture(pos);
+    float moistureFactor = 1.0 - moisture * 0.5;
+    
+    // Combine factors with improved weighting
+    float gravelMask = (1.0 - v) * flatness * gravelIntensity;
+    gravelMask *= (1.0 + heightFactor * 0.3);
+    gravelMask *= moistureFactor;
+    
+    return clamp(gravelMask, 0.0, 1.0);
 }
 
 float getDrainagePattern(vec3 pos) {
@@ -189,13 +251,28 @@ float getDrainagePattern(vec3 pos) {
 }
 
 float getErosionFactor(vec3 pos, float slope) {
+    // Enhanced base erosion
     float baseErosion = fbm(pos.xz * 0.1);
-    float slopeErosion = smoothstep(0.3, 0.8, slope);
-    float heightErosion = smoothstep(0.4, 0.7, pos.y * heightScale);
     
-    // Combine factors with drainage pattern
+    // More realistic slope-based erosion
+    float slopeErosion = smoothstep(0.25, 0.75, slope);
+    
+    // Height-based erosion
+    float heightErosion = smoothstep(0.3, 0.8, pos.y * heightScale);
+    
+    // Enhanced drainage pattern influence
     float drainage = getDrainagePattern(pos);
-    float erosion = (baseErosion + slopeErosion + heightErosion) * (1.0 + drainage);
+    
+    // Add wind erosion factor
+    float windErosion = fbm(pos.xz * 0.05) * 0.3;
+    
+    // Combine all erosion factors
+    float erosion = (baseErosion * 0.4 + slopeErosion * 0.3 + heightErosion * 0.2 + windErosion * 0.1);
+    erosion *= (1.0 + drainage * 0.5);
+    
+    // Add temporal variation
+    float temporalVariation = sin(pos.x * 0.02 + pos.z * 0.02) * 0.1 + 0.9;
+    erosion *= temporalVariation;
     
     return clamp(erosion, 0.0, 1.0);
 }
@@ -205,16 +282,17 @@ vec3 getProceduralColor(vec3 pos, float height, float slope, vec3 normal) {
     float normalizedHeight = height * heightScale;
     float erosion = getErosionFactor(pos, slope);
     
-    // Base color palette
+    // Enhanced base color palette with more natural variations
     vec3 sedimentColor = vec3(0.92, 0.87, 0.7);
     vec3 sandColor = vec3(0.85, 0.8, 0.65);
     vec3 grassColor = vec3(0.3, 0.5, 0.2);
     vec3 rockColor = vec3(0.55, 0.52, 0.48);
     vec3 snowColor = vec3(0.95, 0.95, 0.95);
     
-    // Add moisture-based color variations
+    // Enhanced moisture-based color variations
     grassColor = mix(grassColor, vec3(0.2, 0.4, 0.1), moisture * 0.5);
     rockColor = mix(rockColor, vec3(0.6, 0.58, 0.52), moisture * 0.3);
+    sandColor = mix(sandColor, vec3(0.8, 0.75, 0.6), moisture * 0.2);
     
     // Enhanced detail scales
     float scaleDetail = detailScale * textureResolution;
@@ -225,22 +303,22 @@ vec3 getProceduralColor(vec3 pos, float height, float slope, vec3 normal) {
     float microDetail = fbm(pos.xz * scaleMicro);
     float drainageDetail = getDrainagePattern(pos);
     
-    // Apply erosion to colors (reduced intensity)
+    // Enhanced color variations based on erosion and drainage
     sandColor += vec3(detail * 0.08) * (1.0 - erosion * 0.3);
     grassColor += vec3(detail * 0.05) * (1.0 - erosion * 0.2);
     rockColor += vec3(detail * 0.12) * (1.0 + erosion * 0.1);
     
-    // Enhanced terrain transitions (adjusted thresholds)
-    float slopeRock = smoothstep(0.5, 0.8, slope);
-    float sandAmount = smoothstep(0.0, 0.18, normalizedHeight) * (1.0 - moisture * 0.3);
-    float grassAmount = smoothstep(0.15, 0.45, normalizedHeight) * (1.0 - erosion * 0.2);
-    float rockAmount = smoothstep(0.4, 0.7, normalizedHeight) * (1.0 + erosion * 0.1);
-    float snowAmount = smoothstep(0.85, 1.0, normalizedHeight) * (1.0 - moisture * 0.2);
+    // Enhanced terrain transitions with smoother blending
+    float slopeRock = smoothstep(0.4, 0.7, slope);
+    float sandAmount = smoothstep(0.0, 0.15, normalizedHeight) * (1.0 - moisture * 0.4);
+    float grassAmount = smoothstep(0.1, 0.4, normalizedHeight) * (1.0 - erosion * 0.3);
+    float rockAmount = smoothstep(0.35, 0.65, normalizedHeight) * (1.0 + erosion * 0.2);
+    float snowAmount = smoothstep(0.8, 0.95, normalizedHeight) * (1.0 - moisture * 0.3);
     
-    // Enhanced sediment deposition (reduced intensity)
+    // Enhanced sediment deposition
     float sedimentAmount = (1.0 - smoothstep(0.05, 0.15, normalizedHeight)) * 
                           (1.0 - slope * 1.2) * 
-                          (1.0 + drainageDetail * 0.3);
+                          (1.0 + drainageDetail * 0.4);
     sedimentAmount = clamp(sedimentAmount, 0.0, 1.0);
     
     // Calculate curvature for sediment
@@ -248,23 +326,27 @@ vec3 getProceduralColor(vec3 pos, float height, float slope, vec3 normal) {
     float curvatureSediment = clamp(curvature * sedimentCurvatureIntensity, 0.0, 1.0);
     sedimentAmount = max(sedimentAmount, curvatureSediment);
     
-    // Blend colors with enhanced transitions
-    vec3 color = mix(sandColor, grassColor, grassAmount);
-    color = mix(color, rockColor, max(rockAmount, slopeRock));
-    color = mix(color, snowColor, snowAmount);
+    // Enhanced color blending with improved transitions
+    vec3 color = mix(sandColor, grassColor, smoothstep(0.0, 1.0, grassAmount));
+    color = mix(color, rockColor, smoothstep(0.0, 1.0, max(rockAmount, slopeRock)));
+    color = mix(color, snowColor, smoothstep(0.0, 1.0, snowAmount));
     
-    // Add micro-detail variations (reduced intensity)
+    // Add micro-detail variations
     color += vec3(microDetail * 0.04) * (1.0 - erosion * 0.2);
     
-    // Apply sediment
-    color = mix(color, sedimentColor, sedimentAmount);
+    // Apply sediment with improved blending
+    color = mix(color, sedimentColor, smoothstep(0.0, 1.0, sedimentAmount));
     
-    // Enhanced gravel system (reduced intensity)
+    // Enhanced gravel system
     float gravelMask = getGravelMask(pos, slope);
     vec3 gravelColor = vec3(0.6, 0.58, 0.52) + 
                       vec3(hash(pos.xz * 10.0) * 0.08) * 
-                      (1.0 + drainageDetail * 0.2);
-    color = mix(color, gravelColor, gravelMask);
+                      (1.0 + drainageDetail * 0.3);
+    color = mix(color, gravelColor, smoothstep(0.0, 1.0, gravelMask));
+    
+    // Add subtle color variations based on normal direction
+    float normalVariation = dot(normal, vec3(0.0, 1.0, 0.0)) * 0.1;
+    color += vec3(normalVariation);
     
     return color;
 }
