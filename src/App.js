@@ -16,7 +16,7 @@ import { createTerrainMaterial, createWaterPlane } from './services/TerrainMater
 import usePersistentState from './hooks/usePersistentState';
 import Water from './components/Water';
 import { generateScatterMask, generateScatterPoints } from './services/ScatterService';
-import Tree from './components/Tree';
+import BillboardTree, { InstancedBillboardTrees } from './components/BillboardTree';
 
 // Default parameters
 const defaultParams = {
@@ -112,7 +112,7 @@ const Grass = ({ position, rotation, scale }) => (
 );
 
 const OBJECT_COMPONENTS = {
-  tree: Tree,
+  tree: BillboardTree,
   rock: Rock,
   grass: Grass
 };
@@ -159,56 +159,6 @@ function RenderInstancedScatter({ points, width, height, params, layer, geometry
       {geometryType}
       {materialProps}
     </instancedMesh>
-  );
-}
-
-// Instanced scatter for trees: trunk and foliage
-function RenderInstancedTreeScatter({ points, width, height, params, layer }) {
-  const trunkRef = useRef();
-  const foliageRef = useRef();
-  const tempObj = useRef(new Object3D());
-  useEffect(() => {
-    if (!trunkRef.current || !foliageRef.current) return;
-    points.forEach((pt, i) => {
-      const rand = ((i * 9301 + layer.seed * 49297) % 233280) / 233280;
-      const rand2 = ((i * 12345 + layer.seed * 67891) % 233280) / 233280;
-      const jitterX = (rand - 0.5) * (1 / (width - 1)) * params.width * layer.jitter;
-      const jitterY = (rand2 - 0.5) * (1 / (height - 1)) * params.height * layer.jitter;
-      const x = (pt.x / (width - 1) - 0.5) * params.width + jitterX;
-      const y = (pt.y / (height - 1) - 0.5) * params.height + jitterY;
-      const idx = pt.y * width + pt.x;
-      const z = params.terrainGeometry.attributes.position.getZ(idx);
-      const rotY = rand * Math.PI * 2;
-      const scale = layer.scale * (0.8 + rand * 0.6);
-      // Trunk
-      tempObj.current.position.set(x, z + scale * 0.5, y);
-      tempObj.current.rotation.set(0, rotY, 0);
-      tempObj.current.scale.set(scale, scale, scale);
-      tempObj.current.updateMatrix();
-      trunkRef.current.setMatrixAt(i, tempObj.current.matrix);
-      // Foliage (offset upward, random size)
-      const foliageScale = scale * (1.2 + rand2 * 0.7);
-      tempObj.current.position.set(x, z + scale * 1.1, y);
-      tempObj.current.rotation.set(0, rotY, 0);
-      tempObj.current.scale.set(foliageScale, foliageScale, foliageScale);
-      tempObj.current.updateMatrix();
-      foliageRef.current.setMatrixAt(i, tempObj.current.matrix);
-      // Optionally, set color per instance (not implemented here for simplicity)
-    });
-    trunkRef.current.instanceMatrix.needsUpdate = true;
-    foliageRef.current.instanceMatrix.needsUpdate = true;
-  }, [points, width, height, params, layer]);
-  return (
-    <>
-      <instancedMesh ref={trunkRef} args={[undefined, undefined, points.length]} castShadow>
-        <cylinderGeometry args={[0.1, 0.15, 1, 8]} />
-        <meshStandardMaterial color="#8B5A2B" />
-      </instancedMesh>
-      <instancedMesh ref={foliageRef} args={[undefined, undefined, points.length]} castShadow>
-        <icosahedronGeometry args={[0.4, 1]} />
-        <meshStandardMaterial color="#228B22" />
-      </instancedMesh>
-    </>
   );
 }
 
@@ -325,6 +275,15 @@ function App() {
         terrainHeight: params.height
       });
       points = limitPoints(points, layer.maxPoints || 2000);
+      // Filter out points under water if water is enabled
+      if (params.enableWater) {
+        points = points.filter(pt => {
+          const idx = pt.y * width + pt.x;
+          // Get world-space Z (height) for this point
+          const z = pos.getZ(idx);
+          return z >= params.waterLevel;
+        });
+      }
       return { layer, points, width, height, mask, heightmap };
     });
   }, [params, terrainGeometry]);
@@ -382,7 +341,6 @@ function App() {
 
           {/* Render all scatter layers */}
           {scatterLayerData.map(({ layer, points, width, height }, layerIdx) => {
-            // Debug mode: show red points
             if (layer.debug) {
               return points.map((pt, i) => {
                 const rand = ((i * 9301 + layer.seed * 49297) % 233280) / 233280;
@@ -401,47 +359,24 @@ function App() {
                 );
               });
             }
-            // Instanced rendering for large layers
-            if (points.length > 100) {
-              if (layer.objectType === 'tree') {
-                return (
-                  <RenderInstancedTreeScatter
-                    key={`instanced-tree-${layerIdx}`}
-                    points={points}
-                    width={width}
-                    height={height}
-                    params={{ ...params, terrainGeometry }}
-                    layer={layer}
-                  />
-                );
-              } else {
-                let geometryType, materialProps;
-                if (layer.objectType === 'rock') {
-                  geometryType = <dodecahedronGeometry args={[0.18, 0]} />;
-                  materialProps = <meshStandardMaterial color="#888" />;
-                } else if (layer.objectType === 'grass') {
-                  geometryType = <cylinderGeometry args={[0.05, 0.05, 0.3, 6]} />;
-                  materialProps = <meshStandardMaterial color="#3a5" />;
-                } else {
-                  geometryType = <boxGeometry args={[0.2, 0.2, 0.2]} />;
-                  materialProps = <meshStandardMaterial color="#fff" />;
-                }
-                return (
-                  <RenderInstancedScatter
-                    key={`instanced-${layerIdx}`}
-                    points={points}
-                    width={width}
-                    height={height}
-                    params={{ ...params, terrainGeometry }}
-                    layer={layer}
-                    geometryType={geometryType}
-                    materialProps={materialProps}
-                  />
-                );
-              }
+            // Billboard tree scatter
+            if (layer.objectType === 'tree') {
+              // Use instanced rendering for all billboard trees
+              return (
+                <InstancedBillboardTrees
+                  key={`instanced-billboard-trees-${layerIdx}`}
+                  points={points}
+                  getZ={(x, y) => terrainGeometry.attributes.position.getZ(y * width + x)}
+                  width={width}
+                  height={height}
+                  layer={layer}
+                  params={params}
+                  textureUrl={'/tree.png'}
+                />
+              );
             }
             // Otherwise, render as individual objects
-            const ObjectComponent = OBJECT_COMPONENTS[layer.objectType] || Tree;
+            const ObjectComponent = OBJECT_COMPONENTS[layer.objectType] || BillboardTree;
             return points.map((pt, i) => {
               const rand = ((i * 9301 + layer.seed * 49297) % 233280) / 233280;
               const rand2 = ((i * 12345 + layer.seed * 67891) % 233280) / 233280;

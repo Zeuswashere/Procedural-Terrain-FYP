@@ -1,0 +1,99 @@
+import React, { useRef, useEffect } from 'react';
+import { useFrame, useThree, useLoader } from '@react-three/fiber';
+import * as THREE from 'three';
+
+/**
+ * BillboardTree: A flat plane with a transparent tree texture that always faces the camera.
+ * @param {object} props
+ * @param {Array} props.position - [x, y, z] position
+ * @param {Array} props.scale - [x, y, z] scale (optional)
+ * @param {string} props.textureUrl - URL to the tree PNG texture
+ */
+const BillboardTree = ({ position = [0, 0, 0], scale = [1, 1, 1], textureUrl = '/tree.png' }) => {
+  const meshRef = useRef();
+  const texture = useLoader(THREE.TextureLoader, textureUrl);
+  const { camera } = useThree();
+
+  useFrame(() => {
+    if (meshRef.current) {
+      // Make the plane face the camera
+      meshRef.current.lookAt(camera.position);
+    }
+  });
+
+  // Offset the billboard upward by half its height so the bottom sits on the ground
+  const adjustedPosition = [position[0], position[1] + 0.5 * scale[1], position[2]];
+
+  return (
+    <mesh ref={meshRef} position={adjustedPosition} scale={scale}>
+      <planeGeometry args={[1, 1]} />
+      <meshBasicMaterial
+        map={texture}
+        transparent={true}
+        alphaTest={0.5}
+        side={THREE.DoubleSide}
+      />
+    </mesh>
+  );
+};
+
+/**
+ * InstancedBillboardTrees: Efficiently renders many billboard trees using instancing.
+ * @param {object} props
+ * @param {Array} props.points - Array of {x, y} grid points
+ * @param {function} props.getZ - Function (x, y) => z (world-space height)
+ * @param {number} props.width - Grid width
+ * @param {number} props.height - Grid height
+ * @param {object} props.layer - Scatter layer params (for scale, jitter, seed)
+ * @param {object} props.params - Terrain params (for width/height)
+ * @param {string} props.textureUrl - URL to the tree PNG texture
+ */
+export const InstancedBillboardTrees = ({ points, getZ, width, height, layer, params, textureUrl = '/tree.png' }) => {
+  const meshRef = useRef();
+  const tempObj = useRef(new THREE.Object3D());
+  const texture = useLoader(THREE.TextureLoader, textureUrl);
+  const { camera } = useThree();
+
+  useFrame(() => {
+    if (!meshRef.current) return;
+    points.forEach((pt, i) => {
+      // Jitter and scale logic (same as before)
+      const rand = ((i * 9301 + layer.seed * 49297) % 233280) / 233280;
+      const rand2 = ((i * 12345 + layer.seed * 67891) % 233280) / 233280;
+      const rand3 = ((i * 54321 + layer.seed * 13579) % 233280) / 233280;
+      const jitterX = (rand - 0.5) * (1 / (width - 1)) * params.width * layer.jitter;
+      const jitterY = (rand2 - 0.5) * (1 / (height - 1)) * params.height * layer.jitter;
+      const x = (pt.x / (width - 1) - 0.5) * params.width + jitterX;
+      const y = (pt.y / (height - 1) - 0.5) * params.height + jitterY;
+      const z = getZ(pt.x, pt.y);
+      // Randomize scale, Y rotation, and horizontal flip
+      const scale = layer.scale * (0.8 + rand * 0.6);
+      const flip = rand2 < 0.5 ? 1 : -1; // 50% chance to flip horizontally
+      const yRot = rand3 * Math.PI * 2; // Random Y rotation
+      // Billboard: look at camera, offset up by half height
+      tempObj.current.position.set(x, z + 0.5 * scale, y);
+      tempObj.current.scale.set(scale * flip, scale, scale); // flip X for mirroring
+      // Face the camera (Y axis up), then apply random Y rotation
+      tempObj.current.lookAt(camera.position.x, tempObj.current.position.y, camera.position.z);
+      tempObj.current.rotateY(yRot);
+      tempObj.current.updateMatrix();
+      meshRef.current.setMatrixAt(i, tempObj.current.matrix);
+    });
+    meshRef.current.instanceMatrix.needsUpdate = true;
+  });
+
+  return (
+    <instancedMesh ref={meshRef} args={[undefined, undefined, points.length]} castShadow>
+      <planeGeometry args={[1, 1]} />
+      <meshBasicMaterial
+        map={texture}
+        transparent={true}
+        alphaTest={0.5}
+        side={THREE.DoubleSide}
+      />
+    </instancedMesh>
+  );
+};
+
+export default BillboardTree; 
+ 
