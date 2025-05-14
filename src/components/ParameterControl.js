@@ -6,11 +6,11 @@ const ParameterControl = ({
   type, 
   value, 
   onChange, 
-  options, 
-  min, 
-  max, 
-  step,
-  description 
+  options = [], 
+  min = undefined, 
+  max = undefined, 
+  step = undefined, 
+  description = undefined 
 }) => {
   const inputStyle = { 
     width: '100%',
@@ -134,14 +134,6 @@ ParameterControl.propTypes = {
   max: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
   step: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
   description: PropTypes.string
-};
-
-ParameterControl.defaultProps = {
-  options: [],
-  min: undefined,
-  max: undefined,
-  step: undefined,
-  description: undefined
 };
 
 export default ParameterControl; 
