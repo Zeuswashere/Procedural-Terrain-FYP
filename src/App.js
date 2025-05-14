@@ -15,6 +15,8 @@ import { createImprovedNoise2D, createErosionKernel, generateTerrain } from './s
 import { createTerrainMaterial, createWaterPlane } from './services/TerrainMaterialService';
 import usePersistentState from './hooks/usePersistentState';
 import Water from './components/Water';
+import { generateScatterMask, generateScatterPoints } from './services/ScatterService';
+import Tree from './components/Tree';
 
 // Default parameters
 const defaultParams = {
@@ -73,7 +75,20 @@ const defaultParams = {
   // Enhanced erosion parameters
   gravelIntensity: 0.5,
   gravelScale: 12.0,
-  sedimentCurvatureIntensity: 0.5
+  sedimentCurvatureIntensity: 0.5,
+
+  // Scatter parameters
+  scatterEnabled: false,
+  scatterDensity: 0.2, // 0 (none) to 1 (max)
+  scatterType: 'trees', // 'trees', 'rocks', 'grass', etc.
+  scatterMaskThreshold: 0.5, // 0-1
+  scatterSeed: 42,
+  scatterOn: 'all', // 'all', 'mountain', 'valley', 'plain'
+  scatterDebug: false, // Show scatter mask debug
+  scatterPointRadius: 2, // Minimum grid distance between points
+  scatterScale: 0.2, // Base scale for scattered objects
+  scatterJitter: 0.4, // Max jitter in grid units
+  scatterMaxSlopeDeg: 45, // Maximum allowed slope angle for scatter points (degrees)
 };
 
 function App() {
@@ -123,6 +138,41 @@ function App() {
     params.height,
     params.waterLevel
   ]);
+
+  // --- SCATTER LOGIC ---
+  const scatterData = useMemo(() => {
+    if (!params.scatterEnabled || params.scatterType !== 'trees' || !terrainGeometry) return null;
+    // Extract heightmap from geometry
+    const pos = terrainGeometry.attributes.position;
+    const width = params.widthSegments + 1;
+    const height = params.heightSegments + 1;
+    const heightmap = new Float32Array(width * height);
+    let minH = Infinity, maxH = -Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      const h = pos.getZ(i);
+      if (h < minH) minH = h;
+      if (h > maxH) maxH = h;
+    }
+    // Normalize heightmap to 0-1
+    for (let i = 0; i < pos.count; i++) {
+      heightmap[i] = (pos.getZ(i) - minH) / (maxH - minH || 1);
+    }
+    // Generate mask and points
+    const mask = generateScatterMask(heightmap, width, height, {
+      maskThreshold: params.scatterMaskThreshold,
+      scatterOn: params.scatterOn
+    });
+    const points = generateScatterPoints(mask, width, height, {
+      density: params.scatterDensity,
+      seed: params.scatterSeed,
+      pointRadius: params.scatterPointRadius,
+      maxSlopeDeg: params.scatterMaxSlopeDeg,
+      heightmap,
+      terrainWidth: params.width,
+      terrainHeight: params.height
+    });
+    return { points, width, height, minH, maxH, mask, heightmap };
+  }, [params, terrainGeometry]);
 
   const handleParamChange = (key, value) => {
     setParams(prev => ({ ...prev, [key]: value }));
@@ -174,6 +224,54 @@ function App() {
           {/* eslint-disable-next-line react/no-unknown-property */}
           <mesh geometry={terrainGeometry} rotation={[-Math.PI / 2, 0, 0]} material={terrainMaterial} />
           {waterPlane && <Water object={waterPlane} />}
+
+          {/* Render scattered trees or debug mask */}
+          {scatterData && !params.scatterDebug && scatterData.points.map((pt, i) => {
+            // Convert grid (x, y) to world (x, y, z)
+            const { width, height } = scatterData;
+            // Deterministic random for jitter
+            const rand = ((i * 9301 + params.scatterSeed * 49297) % 233280) / 233280;
+            const rand2 = ((i * 12345 + params.scatterSeed * 67891) % 233280) / 233280;
+            const jitterX = (rand - 0.5) * (1 / (width - 1)) * params.width * params.scatterJitter;
+            const jitterY = (rand2 - 0.5) * (1 / (height - 1)) * params.height * params.scatterJitter;
+            const x = (pt.x / (width - 1) - 0.5) * params.width + jitterX;
+            const y = (pt.y / (height - 1) - 0.5) * params.height + jitterY;
+            // Get height from geometry
+            const idx = pt.y * width + pt.x;
+            const posAttr = terrainGeometry.attributes.position;
+            const z = posAttr.getZ(idx);
+            const rotY = rand * Math.PI * 2;
+            const scale = params.scatterScale * (0.8 + rand * 0.6);
+            return (
+              <Tree
+                key={`tree-${i}`}
+                position={[x, z, y]}
+                rotation={[0, rotY, 0]}
+                scale={[scale, scale, scale]}
+              />
+            );
+          })}
+          {scatterData && params.scatterDebug && scatterData.points && scatterData.width && scatterData.height && (
+            // Show only the filtered scatter points as red spheres
+            scatterData.points.map((pt, i) => {
+              const { width, height } = scatterData;
+              // Deterministic random for jitter
+              const rand = ((i * 9301 + params.scatterSeed * 49297) % 233280) / 233280;
+              const rand2 = ((i * 12345 + params.scatterSeed * 67891) % 233280) / 233280;
+              const jitterX = (rand - 0.5) * (1 / (width - 1)) * params.width * params.scatterJitter;
+              const jitterY = (rand2 - 0.5) * (1 / (height - 1)) * params.height * params.scatterJitter;
+              const x = (pt.x / (width - 1) - 0.5) * params.width + jitterX;
+              const y = (pt.y / (height - 1) - 0.5) * params.height + jitterY;
+              const idx = pt.y * width + pt.x;
+              const z = terrainGeometry.attributes.position.getZ(idx);
+              return (
+                <mesh key={`mask-dot-${i}`} position={[x, z, y]}>
+                  <sphereGeometry args={[0.07, 8, 8]} />
+                  <meshStandardMaterial color="red" />
+                </mesh>
+              );
+            })
+          )}
 
           {/* eslint-disable-next-line react/no-unknown-property */}
           <gridHelper args={GRID_HELPER_ARGS} />

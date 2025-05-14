@@ -198,12 +198,130 @@ const SettingsPanel = ({ params, onParamChange, onReset }) => {
           <ParameterControl
             label="Water Level"
             type="range"
-            min={-1.0}
-            max={1.0}
-            step={0.1}
+            min={0}
+            max={1}
+            step={0.01}
             value={params.waterLevel}
             onChange={(value) => handleParamChange('waterLevel', value)}
           />
+        </>
+      ))}
+
+      {renderSection('Scatter (GeoScatter)', (
+        <>
+          <ParameterControl
+            label="Enable Scatter"
+            type="checkbox"
+            value={params.scatterEnabled}
+            onChange={v => handleParamChange('scatterEnabled', v)}
+            description="Enable procedural scattering of objects (e.g. trees, rocks)"
+          />
+          {params.scatterEnabled && (
+            <>
+              <ParameterControl
+                label="Scatter Type"
+                type="select"
+                value={params.scatterType}
+                onChange={v => handleParamChange('scatterType', v)}
+                options={[
+                  { value: 'trees', label: 'Trees' },
+                  { value: 'rocks', label: 'Rocks' },
+                  { value: 'grass', label: 'Grass' }
+                ]}
+                description="Type of object to scatter."
+              />
+              <ParameterControl
+                label="Scatter Density"
+                type="range"
+                min={0.01}
+                max={1.0}
+                step={0.01}
+                value={params.scatterDensity}
+                onChange={v => handleParamChange('scatterDensity', +v)}
+                description="How densely to scatter objects."
+              />
+              <ParameterControl
+                label="Point Radius"
+                type="range"
+                min={1}
+                max={20}
+                step={1}
+                value={params.scatterPointRadius}
+                onChange={v => handleParamChange('scatterPointRadius', +v)}
+                description="Minimum grid distance between points (higher = fewer objects)."
+              />
+              <ParameterControl
+                label="Scatter Scale"
+                type="range"
+                min={0.05}
+                max={1.0}
+                step={0.01}
+                value={params.scatterScale}
+                onChange={v => handleParamChange('scatterScale', +v)}
+                description="Base scale of scattered objects."
+              />
+              <ParameterControl
+                label="Scatter Jitter"
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={params.scatterJitter}
+                onChange={v => handleParamChange('scatterJitter', +v)}
+                description="Maximum random offset for each point (breaks up grid)."
+              />
+              <ParameterControl
+                label="Max Slope (degrees)"
+                type="range"
+                min={0}
+                max={60}
+                step={1}
+                value={params.scatterMaxSlopeDeg}
+                onChange={v => handleParamChange('scatterMaxSlopeDeg', +v)}
+                description="Maximum allowed slope angle for scatter points (lower = avoid steep areas)."
+              />
+              <ParameterControl
+                label="Mask Threshold"
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={params.scatterMaskThreshold}
+                onChange={v => handleParamChange('scatterMaskThreshold', +v)}
+                description="Height threshold for scatter mask."
+              />
+              <ParameterControl
+                label="Scatter Seed"
+                type="number"
+                min={0}
+                max={99999}
+                step={1}
+                value={params.scatterSeed}
+                onChange={v => handleParamChange('scatterSeed', +v)}
+                description="Random seed for reproducible scatter."
+              />
+              <ParameterControl
+                label="Scatter On"
+                type="select"
+                value={params.scatterOn}
+                onChange={v => handleParamChange('scatterOn', v)}
+                options={[
+                  { value: 'all', label: 'All Terrain' },
+                  { value: 'mountain', label: 'Mountains' },
+                  { value: 'valley', label: 'Valleys' },
+                  { value: 'plain', label: 'Plains' }
+                ]}
+                description="Which terrain type to scatter on."
+              />
+              <ParameterControl
+                label="Debug Scatter Mask"
+                type="checkbox"
+                value={params.scatterDebug}
+                onChange={v => handleParamChange('scatterDebug', v)}
+                description="Show scatter mask as red dots instead of trees."
+              />
+            </>
+          )}
         </>
       ))}
 
@@ -257,7 +375,15 @@ SettingsPanel.propTypes = {
     waterLevel: PropTypes.number.isRequired,
     sunIntensity: PropTypes.number.isRequired,
     sunElevation: PropTypes.number.isRequired,
-    sunAzimuth: PropTypes.number.isRequired
+    sunAzimuth: PropTypes.number.isRequired,
+    scatterEnabled: PropTypes.bool.isRequired,
+    scatterType: PropTypes.string.isRequired,
+    scatterDensity: PropTypes.number.isRequired,
+    scatterPointRadius: PropTypes.number.isRequired,
+    scatterMaskThreshold: PropTypes.number.isRequired,
+    scatterSeed: PropTypes.number.isRequired,
+    scatterOn: PropTypes.string.isRequired,
+    scatterDebug: PropTypes.bool.isRequired
   }).isRequired,
   onParamChange: PropTypes.func.isRequired,
   onReset: PropTypes.func.isRequired
