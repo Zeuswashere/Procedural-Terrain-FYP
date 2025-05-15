@@ -15,7 +15,7 @@ import { createImprovedNoise2D, createErosionKernel, generateTerrain } from './s
 import { createTerrainMaterial, createWaterPlane } from './services/TerrainMaterialService';
 import usePersistentState from './hooks/usePersistentState';
 import Water from './components/Water';
-import { generateScatterMask, generateScatterPoints } from './services/ScatterService';
+import { generateScatterMask, generatePoissonScatterPoints } from './services/ScatterService';
 import BillboardTree, { InstancedBillboardTrees } from './components/BillboardTree';
 
 // Default parameters
@@ -265,7 +265,8 @@ function App() {
         maskThreshold: layer.maskThreshold,
         scatterOn: layer.scatterOn
       });
-      let points = generateScatterPoints(mask, width, height, {
+      // Always use Poisson Disk Sampling
+      let points = generatePoissonScatterPoints(mask, width, height, {
         density: layer.density,
         seed: layer.seed,
         pointRadius: layer.pointRadius,
