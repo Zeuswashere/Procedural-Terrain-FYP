@@ -8,7 +8,7 @@ const SHADOW_MAP_SIZE = [2048, 2048];
 import React, { useMemo, useRef, useEffect } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
-import { Color, InstancedMesh, Object3D } from 'three';
+import { Object3D } from 'three';
 import SettingsPanel from './components/SettingsPanel';
 import PresetPanel from './components/PresetPanel';
 import { createImprovedNoise2D, createErosionKernel, generateTerrain } from './services/TerrainGeneratorService';
@@ -17,6 +17,7 @@ import usePersistentState from './hooks/usePersistentState';
 import Water from './components/Water';
 import { generateScatterMask, generatePoissonScatterPoints } from './services/ScatterService';
 import BillboardTree, { InstancedBillboardTrees } from './components/BillboardTree';
+import InstancedGrassClumps from './components/InstancedGrassClumps';
 
 // Default parameters
 const defaultParams = {
@@ -92,7 +93,9 @@ const defaultParams = {
       maxSlopeDeg: 45,
       maskThreshold: 0.5,
       seed: 42,
-      debug: false
+      debug: false,
+      negativeAffinityType: '', // e.g., 'tree', 'rock', etc.
+      negativeAffinityRadius: 0.4 // multiplier (0-1) of the other layer's pointRadius
     }
   ]
 };
@@ -127,39 +130,6 @@ function limitPoints(points, maxPoints) {
     result.push(points[Math.floor(i * step)]);
   }
   return result;
-}
-
-// Instanced scatter helper
-function RenderInstancedScatter({ points, width, height, params, layer, geometryType, materialProps }) {
-  const meshRef = useRef();
-  const tempObj = useRef(new Object3D());
-  useEffect(() => {
-    if (!meshRef.current) return;
-    points.forEach((pt, i) => {
-      const rand = ((i * 9301 + layer.seed * 49297) % 233280) / 233280;
-      const rand2 = ((i * 12345 + layer.seed * 67891) % 233280) / 233280;
-      const jitterX = (rand - 0.5) * (1 / (width - 1)) * params.width * layer.jitter;
-      const jitterY = (rand2 - 0.5) * (1 / (height - 1)) * params.height * layer.jitter;
-      const x = (pt.x / (width - 1) - 0.5) * params.width + jitterX;
-      const y = (pt.y / (height - 1) - 0.5) * params.height + jitterY;
-      const idx = pt.y * width + pt.x;
-      const z = params.terrainGeometry.attributes.position.getZ(idx);
-      const rotY = rand * Math.PI * 2;
-      const scale = layer.scale * (0.8 + rand * 0.6);
-      tempObj.current.position.set(x, z, y);
-      tempObj.current.rotation.set(0, rotY, 0);
-      tempObj.current.scale.set(scale, scale, scale);
-      tempObj.current.updateMatrix();
-      meshRef.current.setMatrixAt(i, tempObj.current.matrix);
-    });
-    meshRef.current.instanceMatrix.needsUpdate = true;
-  }, [points, width, height, params, layer]);
-  return (
-    <instancedMesh ref={meshRef} args={[undefined, undefined, points.length]} castShadow>
-      {geometryType}
-      {materialProps}
-    </instancedMesh>
-  );
 }
 
 // Helper to coerce numeric params to numbers
@@ -260,12 +230,38 @@ function App() {
       heightmap[i] = (pos.getZ(i) - minH) / (maxH - minH || 1);
     }
     const scatterLayers = Array.isArray(params.scatterLayers) ? params.scatterLayers : [];
+    // Gather points for all types for negative affinity
+    const allTypePoints = {};
+    scatterLayers.forEach(layer => {
+      if (layer.enabled) {
+        const mask = generateScatterMask(heightmap, width, height, {
+          maskThreshold: layer.maskThreshold,
+          scatterOn: layer.scatterOn
+        });
+        let points = generatePoissonScatterPoints(mask, width, height, {
+          density: layer.density,
+          seed: layer.seed,
+          pointRadius: layer.pointRadius,
+          maxSlopeDeg: layer.maxSlopeDeg,
+          heightmap,
+          terrainWidth: params.width,
+          terrainHeight: params.height
+        });
+        points.forEach(pt => {
+          const x = (pt.x / (width - 1) - 0.5) * params.width;
+          const y = (pt.y / (height - 1) - 0.5) * params.height;
+          const idx = pt.y * width + pt.x;
+          const z = pos.getZ(idx);
+          if (!allTypePoints[layer.objectType]) allTypePoints[layer.objectType] = [];
+          allTypePoints[layer.objectType].push({ x, y, z });
+        });
+      }
+    });
     return scatterLayers.filter(l => l.enabled).map(layer => {
       const mask = generateScatterMask(heightmap, width, height, {
         maskThreshold: layer.maskThreshold,
         scatterOn: layer.scatterOn
       });
-      // Always use Poisson Disk Sampling
       let points = generatePoissonScatterPoints(mask, width, height, {
         density: layer.density,
         seed: layer.seed,
@@ -280,9 +276,53 @@ function App() {
       if (params.enableWater) {
         points = points.filter(pt => {
           const idx = pt.y * width + pt.x;
-          // Get world-space Z (height) for this point
           const z = pos.getZ(idx);
           return z >= params.waterLevel;
+        });
+      }
+      // Exclude points near negative affinity type (optimized with spatial grid)
+      if (
+        layer.negativeAffinityType &&
+        allTypePoints[layer.negativeAffinityType] &&
+        allTypePoints[layer.negativeAffinityType].length > 0 &&
+        layer.negativeAffinityRadius > 0
+      ) {
+        const otherLayer = scatterLayers.find(l => l.objectType === layer.negativeAffinityType);
+        const otherRadius = otherLayer ? otherLayer.pointRadius : 2;
+        const exclusionRadius = otherRadius * layer.negativeAffinityRadius;
+        // Build a spatial grid for the other type's points
+        const gridSize = exclusionRadius * 2;
+        const grid = new Map();
+        function gridKey(x, y, gridSize) {
+          return `${Math.floor(x / gridSize)},${Math.floor(y / gridSize)}`;
+        }
+        for (const other of allTypePoints[layer.negativeAffinityType]) {
+          const key = gridKey(other.x, other.y, gridSize);
+          if (!grid.has(key)) grid.set(key, []);
+          grid.get(key).push(other);
+        }
+        points = points.filter(pt => {
+          const x = (pt.x / (width - 1) - 0.5) * params.width;
+          const y = (pt.y / (height - 1) - 0.5) * params.height;
+          const cx = Math.floor(x / gridSize);
+          const cy = Math.floor(y / gridSize);
+          // Check this cell and 8 neighbors
+          for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+              const key = `${cx + dx},${cy + dy}`;
+              const others = grid.get(key);
+              if (others) {
+                for (const other of others) {
+                  const dx2 = x - other.x;
+                  const dy2 = y - other.y;
+                  if (dx2 * dx2 + dy2 * dy2 < exclusionRadius * exclusionRadius) {
+                    return false;
+                  }
+                }
+              }
+            }
+          }
+          return true;
         });
       }
       return { layer, points, width, height, mask, heightmap };
@@ -373,6 +413,20 @@ function App() {
                   layer={layer}
                   params={params}
                   textureUrl={'/tree.png'}
+                />
+              );
+            }
+            // Instanced grass clumps scatter
+            if (layer.objectType === 'grass') {
+              return (
+                <InstancedGrassClumps
+                  key={`instanced-grass-clumps-${layerIdx}`}
+                  points={points}
+                  getZ={(x, y) => terrainGeometry.attributes.position.getZ(y * width + x)}
+                  width={width}
+                  height={height}
+                  layer={layer}
+                  params={params}
                 />
               );
             }

@@ -329,6 +329,36 @@ const SettingsPanel = ({ params, onParamChange, onReset }) => {
                       newLayers[idx] = { ...layer, maxPoints: +v };
                       handleParamChange('scatterLayers', newLayers);
                     }} description="Maximum number of points to scatter (prevents browser lockups)." />
+                    {/* Negative Affinity Controls */}
+                    <ParameterControl
+                      label="Negative Affinity Type"
+                      type="select"
+                      value={layer.negativeAffinityType || ''}
+                      onChange={v => {
+                        const newLayers = params.scatterLayers.slice();
+                        newLayers[idx] = { ...layer, negativeAffinityType: v };
+                        handleParamChange('scatterLayers', newLayers);
+                      }}
+                      options={params.scatterLayers
+                        .filter((l, i) => i !== idx)
+                        .map(l => ({ value: l.objectType, label: l.label || l.objectType }))
+                        .concat([{ value: '', label: 'None' }])}
+                      description="Avoid placing this layer near another type."
+                    />
+                    <ParameterControl
+                      label="Negative Affinity Radius"
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={layer.negativeAffinityRadius || 0}
+                      onChange={v => {
+                        const newLayers = params.scatterLayers.slice();
+                        newLayers[idx] = { ...layer, negativeAffinityRadius: +v };
+                        handleParamChange('scatterLayers', newLayers);
+                      }}
+                      description="How far from the other type to avoid (as a fraction of its point radius)."
+                    />
                   </div>
                 </details>
               </div>
