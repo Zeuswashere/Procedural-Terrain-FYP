@@ -1,92 +1,64 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Object3D } from 'three';
+import { Object3D, BufferGeometry, Float32BufferAttribute, Color, MeshStandardMaterial } from 'three';
 import { useFrame } from '@react-three/fiber';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader';
 
-function createWindMaterial(baseMaterial) {
-  const material = baseMaterial.clone();
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.time = { value: 0 };
-    shader.vertexShader = `
-      uniform float time;
-      ${shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        float sway = sin(position.x * 2.0 + time * 2.0 + position.z * 1.5) * 0.08 * (position.y / 1.0);
-        transformed.x += sway;
-        `
-      )}
-    `;
-    material.userData.shader = shader;
-  };
-  return material;
-}
+// --- Procedural Grass Clump Generation ---
+function createGrassClumpGeometry({ bladeCount = 5, baseWidth = 0.03, tipWidth = 0.005, minHeight = 0.25, maxHeight = 0.5, minBend = -0.15, maxBend = 0.15 }) {
+  const positions = [];
+  const normals = [];
+  const indices = [];
+  let vertexCount = 0;
 
-// Deterministic hash function for assignment
-function hash(i, seed) {
-  let h = i ^ seed;
-  h = (h ^ (h >> 13)) * 0x5bd1e995;
-  h = (h ^ (h >> 15));
-  return (h >>> 0) / 4294967295;
+  for (let i = 0; i < bladeCount; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const height = minHeight + Math.random() * (maxHeight - minHeight);
+    const bend = minBend + Math.random() * (maxBend - minBend);
+    const baseX = Math.cos(angle) * 0.02;
+    const baseZ = Math.sin(angle) * 0.02;
+    // Four vertices: base left, base right, tip left, tip right
+    const blade = [
+      [baseX - baseWidth / 2, 0, baseZ],
+      [baseX + baseWidth / 2, 0, baseZ],
+      [baseX - tipWidth / 2 + bend, height, baseZ + bend],
+      [baseX + tipWidth / 2 + bend, height, baseZ + bend],
+    ];
+    // Two triangles per blade
+    positions.push(...blade[0], ...blade[1], ...blade[2]);
+    positions.push(...blade[2], ...blade[1], ...blade[3]);
+    for (let j = 0; j < 6; j++) normals.push(0, 1, 0);
+    indices.push(vertexCount, vertexCount + 1, vertexCount + 2);
+    indices.push(vertexCount + 3, vertexCount + 4, vertexCount + 5);
+    vertexCount += 6;
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3));
+  geometry.setIndex(indices);
+  geometry.computeBoundingSphere();
+  return geometry;
 }
 
 export default function InstancedGrassClumps({ points, getZ, width, height, layer, params }) {
   const meshRefGrass = useRef();
-  const meshRefBush = useRef();
   const tempObj = useRef(new Object3D());
-  const [gltfGrass, setGltfGrass] = useState();
-  const [gltfBush, setGltfBush] = useState();
-  const [materialGrass, setMaterialGrass] = useState();
-  const [materialBush, setMaterialBush] = useState();
-  const [assignments, setAssignments] = useState([]); // 0 = grass, 1 = bush
+  const [grassGeometry, setGrassGeometry] = useState();
+  const [grassColors, setGrassColors] = useState([]);
 
-  // Load grass.glb
   useEffect(() => {
-    const loader = new GLTFLoader();
-    loader.load('/grass.glb', (loaded) => {
-      let mesh = loaded.scene.children.find((c) => c.isMesh);
-      if (!mesh) {
-        loaded.scene.traverse((child) => {
-          if (!mesh && child.isMesh) mesh = child;
-        });
-      }
-      if (mesh) {
-        setGltfGrass(mesh);
-        setMaterialGrass(createWindMaterial(mesh.material));
-      }
+    setGrassGeometry(createGrassClumpGeometry({ bladeCount: 5 + Math.floor(Math.random() * 3) }));
+    const grassColorsArr = [];
+    points.forEach((_, i) => {
+      const g = 0.5 + Math.random() * 0.3;
+      const color = new Color().setRGB(0.13, g, 0.13 + Math.random() * 0.1);
+      grassColorsArr.push(color);
     });
-  }, []);
+    setGrassColors(grassColorsArr);
+  }, [points]);
 
-  // Load bush.glb
   useEffect(() => {
-    const loader = new GLTFLoader();
-    loader.load('/bush.glb', (loaded) => {
-      let mesh = loaded.scene.children.find((c) => c.isMesh);
-      if (!mesh) {
-        loaded.scene.traverse((child) => {
-          if (!mesh && child.isMesh) mesh = child;
-        });
-      }
-      if (mesh) {
-        setGltfBush(mesh);
-        setMaterialBush(createWindMaterial(mesh.material));
-      }
-    });
-  }, []);
-
-  // Assign each point to grass or bush (80% grass, 20% bush) deterministically
-  useEffect(() => {
-    if (!points) return;
-    const arr = points.map((_, i) => (hash(i, layer.seed) < 0.2 ? 1 : 0));
-    setAssignments(arr);
-  }, [points, layer.seed]);
-
-  // Update instance matrices for grass and bush
-  useEffect(() => {
-    if (!gltfGrass || !gltfBush) return;
-    if (!meshRefGrass.current || !meshRefBush.current) return;
+    if (!grassGeometry) return;
+    if (!meshRefGrass.current) return;
     let grassIdx = 0;
-    let bushIdx = 0;
     points.forEach((pt, i) => {
       const rand = ((i * 9301 + layer.seed * 49297) % 233280) / 233280;
       const rand2 = ((i * 12345 + layer.seed * 67891) % 233280) / 233280;
@@ -101,47 +73,23 @@ export default function InstancedGrassClumps({ points, getZ, width, height, laye
       tempObj.current.rotation.set(0, rotY, 0);
       tempObj.current.scale.set(scale, scale, scale);
       tempObj.current.updateMatrix();
-      if (assignments[i] === 1) {
-        meshRefBush.current.setMatrixAt(bushIdx++, tempObj.current.matrix);
-      } else {
-        meshRefGrass.current.setMatrixAt(grassIdx++, tempObj.current.matrix);
-      }
+      meshRefGrass.current.setMatrixAt(grassIdx, tempObj.current.matrix);
+      meshRefGrass.current.setColorAt(grassIdx, grassColors[i]);
+      grassIdx++;
     });
     if (meshRefGrass.current.count > 0) meshRefGrass.current.instanceMatrix.needsUpdate = true;
-    if (meshRefBush.current.count > 0) meshRefBush.current.instanceMatrix.needsUpdate = true;
-  }, [points, width, height, params, layer, gltfGrass, gltfBush, getZ, assignments]);
+    if (meshRefGrass.current.count > 0) meshRefGrass.current.instanceColor.needsUpdate = true;
+  }, [points, width, height, params, layer, grassGeometry, getZ, grassColors]);
 
-  useFrame((state) => {
-    if (materialGrass && materialGrass.userData.shader) {
-      materialGrass.userData.shader.uniforms.time.value = state.clock.getElapsedTime();
-    }
-    if (materialBush && materialBush.userData.shader) {
-      materialBush.userData.shader.uniforms.time.value = state.clock.getElapsedTime();
-    }
-  });
+  const grassMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.1 });
 
-  if (!gltfGrass || !gltfBush || !materialGrass || !materialBush || assignments.length !== points.length) return null;
-
-  // Count grass and bush instances
-  const grassCount = assignments.filter(a => a === 0).length;
-  const bushCount = assignments.filter(a => a === 1).length;
+  if (!grassGeometry || grassColors.length !== points.length) return null;
 
   return (
-    <>
-      {grassCount > 0 && (
-        <instancedMesh
-          ref={meshRefGrass}
-          args={[gltfGrass.geometry, materialGrass, grassCount]}
-          castShadow
-        />
-      )}
-      {bushCount > 0 && (
-        <instancedMesh
-          ref={meshRefBush}
-          args={[gltfBush.geometry, materialBush, bushCount]}
-          castShadow
-        />
-      )}
-    </>
+    <instancedMesh
+      ref={meshRefGrass}
+      args={[grassGeometry, grassMaterial, points.length]}
+      castShadow
+    />
   );
 } 

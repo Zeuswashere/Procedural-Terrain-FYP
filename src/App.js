@@ -427,6 +427,7 @@ function App() {
                   height={height}
                   layer={layer}
                   params={params}
+                  useSimpleMesh={true}
                 />
               );
             }
