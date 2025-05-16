@@ -84,8 +84,8 @@ const defaultParams = {
       id: 1,
       enabled: true,
       label: 'Trees',
-      objectType: 'tree', // 'tree', 'rock', 'grass', etc.
-      scatterOn: 'all', // 'all', 'mountain', 'valley', 'plain'
+      objectType: 'tree',
+      scatterOn: 'all',
       density: 0.2,
       pointRadius: 2,
       scale: 0.2,
@@ -94,8 +94,25 @@ const defaultParams = {
       maskThreshold: 0.5,
       seed: 42,
       debug: false,
-      negativeAffinityType: '', // e.g., 'tree', 'rock', etc.
-      negativeAffinityRadius: 0.4 // multiplier (0-1) of the other layer's pointRadius
+      negativeAffinityType: '',
+      negativeAffinityRadius: 0.4
+    },
+    {
+      id: 2,
+      enabled: true,
+      label: 'Grass',
+      objectType: 'grass',
+      scatterOn: 'all',
+      density: 1.0,
+      pointRadius: 0.1,
+      scale: 0.18,
+      jitter: 0.2,
+      maxSlopeDeg: 45,
+      maskThreshold: 0.5,
+      seed: 43,
+      debug: false,
+      negativeAffinityType: '',
+      negativeAffinityRadius: 0.0
     }
   ]
 };
@@ -257,6 +274,10 @@ function App() {
         });
       }
     });
+    // Helper for spatial grid key
+    function gridKey(x, y, gridSize) {
+      return `${Math.floor(x / gridSize)},${Math.floor(y / gridSize)}`;
+    }
     return scatterLayers.filter(l => l.enabled).map(layer => {
       const mask = generateScatterMask(heightmap, width, height, {
         maskThreshold: layer.maskThreshold,
@@ -293,9 +314,6 @@ function App() {
         // Build a spatial grid for the other type's points
         const gridSize = exclusionRadius * 2;
         const grid = new Map();
-        function gridKey(x, y, gridSize) {
-          return `${Math.floor(x / gridSize)},${Math.floor(y / gridSize)}`;
-        }
         for (const other of allTypePoints[layer.negativeAffinityType]) {
           const key = gridKey(other.x, other.y, gridSize);
           if (!grid.has(key)) grid.set(key, []);
