@@ -111,13 +111,22 @@ const ParameterControl = ({
           style={{ ...inputStyle, height: '30px', cursor: 'pointer' }} 
         />
       )}
+      
+      {type === 'text' && (
+        <input
+          type="text"
+          value={value}
+          onChange={e => onChange(e.target.value)}
+          style={inputStyle}
+        />
+      )}
     </div>
   );
 };
 
 ParameterControl.propTypes = {
   label: PropTypes.string.isRequired,
-  type: PropTypes.oneOf(['range', 'number', 'checkbox', 'select', 'color']).isRequired,
+  type: PropTypes.oneOf(['range', 'number', 'checkbox', 'select', 'color', 'text']).isRequired,
   value: PropTypes.oneOfType([
     PropTypes.number,
     PropTypes.string,

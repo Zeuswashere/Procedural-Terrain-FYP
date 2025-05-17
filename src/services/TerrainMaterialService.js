@@ -10,6 +10,10 @@ varying vec2 vUv;
 varying vec3 vTangent;
 varying vec3 vBitangent;
 
+uniform sampler2D displacementMap;
+uniform float displacementScale;
+uniform float textureScale;
+
 void main() {
     vNormal = normalize(normalMatrix * normal);
     vec4 worldPosition = modelMatrix * vec4(position, 1.0);
@@ -23,7 +27,13 @@ void main() {
     vec3 bitangent = normalize(vec3(modelMatrix * vec4(0.0, 0.0, 1.0, 0.0)));
     vTangent = tangent;
     vBitangent = bitangent;
+#ifdef USE_DISPLACEMENTMAP
+    float disp = texture2D(displacementMap, uv * textureScale).r;
+    vec3 displaced = position + normal * (disp * displacementScale);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.0);
+#else
     gl_Position = projectionMatrix * mvPosition;
+#endif
 }
 `;
 
@@ -118,6 +128,14 @@ uniform float snowHeight;
 uniform float snowSharpness;
 uniform float vegetationDensity;
 uniform float rockVariation;
+uniform float textureScale;
+uniform float normalMapStrength;
+uniform float roughnessMultiplier;
+uniform float albedoIntensity;
+
+uniform sampler2D albedoMap;
+uniform sampler2D normalMap;
+uniform sampler2D roughnessMap;
 
 varying vec3 vWorldPosition;
 varying vec3 vNormal;
@@ -387,7 +405,8 @@ void main() {
     bool isVertical = abs(normal.y) < verticalThreshold;
     vec3 sideColor = vec3(0.35, 0.28, 0.22);
     vec3 color;
-    
+    float rough = roughness;
+
     if (isVertical) {
         color = sideColor;
     } else {
@@ -396,17 +415,29 @@ void main() {
         normal = normalize(TBN * detailedNormal);
         color = getProceduralColor(pos, height, slope, normal);
     }
-    
+
+#ifdef USE_ALBEDOMAP
+    vec3 texColor = texture2D(albedoMap, vUv * textureScale * textureResolution).rgb;
+    color = mix(color, texColor, albedoIntensity);
+#endif
+#ifdef USE_ROUGHNESSMAP
+    rough = mix(rough, texture2D(roughnessMap, vUv * textureScale * textureResolution).r, roughnessMultiplier);
+#endif
+#ifdef USE_NORMALMAP
+    vec3 texNormal = texture2D(normalMap, vUv * textureScale * textureResolution).xyz * 2.0 - 1.0;
+    normal = normalize(mix(normal, texNormal, 0.5 * normalMapStrength));
+#endif
+
     vec3 viewDir = normalize(vViewPosition);
     vec3 lightDir = normalize(vec3(1.0, 1.0, 1.0));
     vec3 halfDir = normalize(lightDir + viewDir);
     float NdotL = max(dot(normal, lightDir), 0.0);
     float NdotH = max(dot(normal, halfDir), 0.0);
-    float specular = pow(NdotH, 32.0) * specularIntensity * (1.0 - roughness);
+    float specular = pow(NdotH, 32.0) * specularIntensity * (1.0 - rough);
     float ao = 1.0 - slope * 0.5;
     color = color * (NdotL + 0.2) * ao;
     color += vec3(specular);
-    
+
     gl_FragColor = vec4(color, 1.0);
 }
 `;
@@ -437,6 +468,43 @@ void main() {
 }
 `;
 
+// Texture cache to avoid redundant loads
+const textureCache = new Map();
+
+// Default Poly Haven PBR texture URLs
+const DEFAULT_ALBEDO_URL = 'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rock_wall_08/rock_wall_08_diff_4k.jpg';
+const DEFAULT_NORMAL_URL = 'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rock_wall_08/rock_wall_08_nor_gl_4k.jpg';
+const DEFAULT_ROUGHNESS_URL = 'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rock_wall_08/rock_wall_08_rough_4k.jpg';
+const DEFAULT_DISPLACEMENT_URL = 'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rock_wall_08/rock_wall_08_disp_4k.jpg';
+
+/**
+ * Loads the default Poly Haven PBR textures for terrain.
+ * @returns {Promise<{albedoMap: THREE.Texture, normalMap: THREE.Texture, roughnessMap: THREE.Texture, displacementMap: THREE.Texture}>}
+ */
+export async function loadDefaultTerrainTextures() {
+    const [albedoMap, normalMap, roughnessMap, displacementMap] = await Promise.all([
+        loadTexture(DEFAULT_ALBEDO_URL, { repeat: true }),
+        loadTexture(DEFAULT_NORMAL_URL, { repeat: true }),
+        loadTexture(DEFAULT_ROUGHNESS_URL, { repeat: true }),
+        loadTexture(DEFAULT_DISPLACEMENT_URL, { repeat: true })
+    ]);
+    return { albedoMap, normalMap, roughnessMap, displacementMap };
+}
+
+/**
+ * Loads the default PBR textures and creates a terrain material with them.
+ * @param {object} params - Additional material params (optional)
+ * @returns {Promise<THREE.ShaderMaterial>}
+ */
+export async function createTexturedTerrainMaterial(params = {}) {
+    const textures = await loadDefaultTerrainTextures();
+    return createTerrainMaterial({
+        ...params,
+        ...textures,
+        displacementScale: params.displacementScale || 0.2
+    });
+}
+
 export const createTerrainMaterial = (params = {}) => {
     const {
         heightScale = 0.5,
@@ -456,8 +524,24 @@ export const createTerrainMaterial = (params = {}) => {
         snowHeight = 0.8,
         snowSharpness = 1.0,
         vegetationDensity = 0.7,
-        rockVariation = 0.2
+        rockVariation = 0.2,
+        albedoMap = null,
+        normalMap = null,
+        roughnessMap = null,
+        displacementMap = null,
+        displacementScale = 0.2,
+        textureScale = 1.0,
+        normalMapStrength = 1.0,
+        roughnessMultiplier = 1.0,
+        albedoIntensity = 0.6
     } = params;
+
+    // Enable defines if maps are provided
+    const defines = {};
+    if (albedoMap) defines.USE_ALBEDOMAP = '';
+    if (normalMap) defines.USE_NORMALMAP = '';
+    if (roughnessMap) defines.USE_ROUGHNESSMAP = '';
+    if (displacementMap) defines.USE_DISPLACEMENTMAP = '';
 
     const material = new THREE.ShaderMaterial({
         uniforms: {
@@ -478,10 +562,20 @@ export const createTerrainMaterial = (params = {}) => {
             snowHeight: { value: snowHeight },
             snowSharpness: { value: snowSharpness },
             vegetationDensity: { value: vegetationDensity },
-            rockVariation: { value: rockVariation }
+            rockVariation: { value: rockVariation },
+            albedoMap: { value: albedoMap },
+            normalMap: { value: normalMap },
+            roughnessMap: { value: roughnessMap },
+            displacementMap: { value: displacementMap },
+            displacementScale: { value: displacementScale },
+            textureScale: { value: textureScale },
+            normalMapStrength: { value: normalMapStrength },
+            roughnessMultiplier: { value: roughnessMultiplier },
+            albedoIntensity: { value: albedoIntensity }
         },
         vertexShader,
         fragmentShader,
+        defines,
         side: THREE.DoubleSide
     });
     return material;
@@ -535,6 +629,9 @@ export const createWaterPlane = (size, params = {}) => {
 };
 
 export const loadTexture = async (url, options = {}) => {
+    if (textureCache.has(url)) {
+        return textureCache.get(url);
+    }
     const {
         repeat = true,
         anisotropy = 4,
@@ -554,6 +651,7 @@ export const loadTexture = async (url, options = {}) => {
                 texture.minFilter = minFilter;
                 texture.magFilter = magFilter;
                 texture.needsUpdate = true;
+                textureCache.set(url, texture); // Cache the loaded texture
                 resolve(texture);
             },
             undefined,

@@ -184,6 +184,84 @@ const SettingsPanel = ({ params, onParamChange, onReset }) => {
             value={params.sedimentCurvatureIntensity || 0.5}
             onChange={(value) => handleParamChange('sedimentCurvatureIntensity', +value)}
           />
+          <ParameterControl
+            label="Albedo Map URL"
+            type="text"
+            value={params.albedoMapUrl || ''}
+            onChange={v => handleParamChange('albedoMapUrl', v)}
+            description="Diffuse/albedo texture URL (leave blank for default)"
+          />
+          <ParameterControl
+            label="Normal Map URL"
+            type="text"
+            value={params.normalMapUrl || ''}
+            onChange={v => handleParamChange('normalMapUrl', v)}
+            description="Normal map texture URL (leave blank for default)"
+          />
+          <ParameterControl
+            label="Roughness Map URL"
+            type="text"
+            value={params.roughnessMapUrl || ''}
+            onChange={v => handleParamChange('roughnessMapUrl', v)}
+            description="Roughness map texture URL (leave blank for default)"
+          />
+          <ParameterControl
+            label="Displacement Map URL"
+            type="text"
+            value={params.displacementMapUrl || ''}
+            onChange={v => handleParamChange('displacementMapUrl', v)}
+            description="Displacement/height map texture URL (leave blank for default)"
+          />
+          <ParameterControl
+            label="Texture Scale"
+            type="number"
+            min={0.1}
+            max={10}
+            step={0.1}
+            value={params.textureScale || 1.0}
+            onChange={v => handleParamChange('textureScale', +v)}
+            description="How many times the texture repeats across the terrain."
+          />
+          <ParameterControl
+            label="Normal Map Strength"
+            type="number"
+            min={0}
+            max={5}
+            step={0.05}
+            value={params.normalMapStrength || 1.0}
+            onChange={v => handleParamChange('normalMapStrength', +v)}
+            description="Multiplier for the normal map effect."
+          />
+          <ParameterControl
+            label="Displacement Map Strength"
+            type="number"
+            min={0}
+            max={2}
+            step={0.01}
+            value={params.displacementScale || 0.2}
+            onChange={v => handleParamChange('displacementScale', +v)}
+            description="Multiplier for the displacement/height map effect."
+          />
+          <ParameterControl
+            label="Roughness Multiplier"
+            type="number"
+            min={0}
+            max={2}
+            step={0.01}
+            value={params.roughnessMultiplier || 1.0}
+            onChange={v => handleParamChange('roughnessMultiplier', +v)}
+            description="Adjusts the overall roughness."
+          />
+          <ParameterControl
+            label="Albedo Intensity"
+            type="number"
+            min={0}
+            max={1}
+            step={0.01}
+            value={params.albedoIntensity || 0.6}
+            onChange={v => handleParamChange('albedoIntensity', +v)}
+            description="Blend between procedural and texture color (0 = procedural, 1 = texture)."
+          />
         </>
       ))}
 

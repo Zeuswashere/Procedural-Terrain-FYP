@@ -12,7 +12,7 @@ import { Object3D } from 'three';
 import SettingsPanel from './components/SettingsPanel';
 import PresetPanel from './components/PresetPanel';
 import { createImprovedNoise2D, createErosionKernel, generateTerrain } from './services/TerrainGeneratorService';
-import { createTerrainMaterial, createWaterPlane } from './services/TerrainMaterialService';
+import { createTexturedTerrainMaterial, createWaterPlane } from './services/TerrainMaterialService';
 import usePersistentState from './hooks/usePersistentState';
 import Water from './components/Water';
 import { generateScatterMask, generatePoissonScatterPoints } from './services/ScatterService';
@@ -192,8 +192,11 @@ function App() {
   const erosionKernel = useMemo(() => createErosionKernel(params.erosionRadius), [params.erosionRadius]);
   const terrainGeometry = useMemo(() => generateTerrain(params, noise2D, erosionKernel), [params, noise2D, erosionKernel]);
 
-  const terrainMaterial = useMemo(() => {
-    return createTerrainMaterial({
+  const [terrainMaterial, setTerrainMaterial] = React.useState(null);
+  React.useEffect(() => {
+    let cancelled = false;
+    let oldMaterial = terrainMaterial;
+    createTexturedTerrainMaterial({
       heightScale: params.heightScale,
       rockHeight: params.rockHeight,
       moistureScale: params.moistureScale,
@@ -202,8 +205,23 @@ function App() {
       textureResolution: params.textureResolution || 1.0,
       gravelIntensity: params.gravelIntensity || 0.5,
       gravelScale: params.gravelScale || 12.0,
-      sedimentCurvatureIntensity: params.sedimentCurvatureIntensity || 0.5
+      sedimentCurvatureIntensity: params.sedimentCurvatureIntensity || 0.5,
+      // For future UI-driven texture selection:
+      albedoMapUrl: params.albedoMapUrl,
+      normalMapUrl: params.normalMapUrl,
+      roughnessMapUrl: params.roughnessMapUrl,
+      displacementMapUrl: params.displacementMapUrl,
+      // Texture adjustment params:
+      textureScale: params.textureScale || 1.0,
+      normalMapStrength: params.normalMapStrength || 1.0,
+      displacementScale: params.displacementScale,
+      roughnessMultiplier: params.roughnessMultiplier || 1.0,
+      albedoIntensity: params.albedoIntensity || 0.6
+    }).then(mat => {
+      if (!cancelled) setTerrainMaterial(mat);
+      if (oldMaterial && oldMaterial !== mat) oldMaterial.dispose();
     });
+    return () => { cancelled = true; };
   }, [
     params.heightScale,
     params.rockHeight,
@@ -213,7 +231,16 @@ function App() {
     params.textureResolution,
     params.gravelIntensity,
     params.gravelScale,
-    params.sedimentCurvatureIntensity
+    params.sedimentCurvatureIntensity,
+    params.albedoMapUrl,
+    params.normalMapUrl,
+    params.roughnessMapUrl,
+    params.displacementMapUrl,
+    params.textureScale,
+    params.normalMapStrength,
+    params.displacementScale,
+    params.roughnessMultiplier,
+    params.albedoIntensity
   ]);
 
   const waterPlane = useMemo(() => {
@@ -395,7 +422,14 @@ function App() {
           />
 
           {/* eslint-disable-next-line react/no-unknown-property */}
-          <mesh geometry={terrainGeometry} rotation={[-Math.PI / 2, 0, 0]} material={terrainMaterial} />
+          {terrainMaterial && (
+            <mesh
+              key={terrainMaterial.uuid}
+              geometry={terrainGeometry}
+              material={terrainMaterial}
+              rotation={[-Math.PI / 2, 0, 0]}
+            />
+          )}
           {waterPlane && <Water object={waterPlane} />}
 
           {/* Render all scatter layers */}
