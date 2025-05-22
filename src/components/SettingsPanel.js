@@ -470,14 +470,6 @@ const SettingsPanel = ({ params, onParamChange, onReset }) => {
           </button>
         </>
       ))}
-
-      {renderSection('Lighting', (
-        <>
-          <ParameterControl label="Sun Intensity" type="range" min="0" max="2" step="0.1" value={params.sunIntensity} onChange={v => handleParamChange('sunIntensity', +v)} />
-          <ParameterControl label="Sun Elevation" type="range" min="0" max="90" step="1" value={params.sunElevation} onChange={v => handleParamChange('sunElevation', +v)} />
-          <ParameterControl label="Sun Azimuth" type="range" min="0" max="360" step="1" value={params.sunAzimuth} onChange={v => handleParamChange('sunAzimuth', +v)} />
-        </>
-      ))}
     </div>
   );
 };
@@ -519,9 +511,6 @@ SettingsPanel.propTypes = {
     sedimentCurvatureIntensity: PropTypes.number.isRequired,
     enableWater: PropTypes.bool.isRequired,
     waterLevel: PropTypes.number.isRequired,
-    sunIntensity: PropTypes.number.isRequired,
-    sunElevation: PropTypes.number.isRequired,
-    sunAzimuth: PropTypes.number.isRequired,
     scatterLayers: PropTypes.array.isRequired
   }).isRequired,
   onParamChange: PropTypes.func.isRequired,

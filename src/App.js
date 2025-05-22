@@ -59,11 +59,6 @@ const defaultParams = {
   smoothIterations: 1,
   smoothFactor: 0.5,
   
-  // Lighting
-  sunIntensity: 1.0,
-  sunElevation: 45,
-  sunAzimuth: 45,
-  
   // Procedural texturing
   heightScale: 0.5,
   rockHeight: 0.6,
@@ -173,7 +168,7 @@ function coerceNumericParams(params) {
     'amplitude', 'frequency', 'octaves', 'lacunarity', 'gain',
     'ridgedOffset', 'warpStrength', 'warpFrequency', 'warpIterations',
     'waterLevel', 'erosionIterations', 'erosionFactor', 'erosionRadius',
-    'smoothIterations', 'smoothFactor', 'sunIntensity', 'sunElevation', 'sunAzimuth',
+    'smoothIterations', 'smoothFactor',
     'heightScale', 'rockHeight', 'terrainBlendSharpness', 'moistureScale', 'moistureNoiseScale',
     'textureResolution', 'gravelIntensity', 'gravelScale', 'sedimentCurvatureIntensity'
   ];
@@ -409,10 +404,7 @@ function App() {
       height: prev.height,
       widthSegments: prev.widthSegments,
       heightSegments: prev.heightSegments,
-      seed: prev.seed,
-      sunIntensity: prev.sunIntensity,
-      sunElevation: prev.sunElevation,
-      sunAzimuth: prev.sunAzimuth
+      seed: prev.seed
     }));
   };
 
@@ -427,18 +419,6 @@ function App() {
       
       <div style={{ flex: 1, position: 'relative' }}>
         <Canvas shadows camera={{ position: CAMERA_POSITION, fov: CAMERA_FOV }}>
-          <ambientLight intensity={params.sunIntensity * 0.2} />
-          <directionalLight
-            intensity={params.sunIntensity}
-            position={[
-              Math.cos(toRad(params.sunAzimuth)) * Math.cos(toRad(params.sunElevation)),
-              Math.sin(toRad(params.sunElevation)),
-              Math.sin(toRad(params.sunAzimuth)) * Math.cos(toRad(params.sunElevation))
-            ]}
-            castShadow
-            shadowMapSize={SHADOW_MAP_SIZE}
-          />
-
           {/* eslint-disable-next-line react/no-unknown-property */}
           {terrainMaterial && (
             <mesh
