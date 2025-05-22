@@ -35,6 +35,10 @@ const defaultParams = {
   gain: 0.5,
   seed: Math.random() * 1000,
   
+  // Ridged noise
+  ridged: false,
+  ridgedOffset: 0.5,
+  
   // Domain warping
   useDomainWarp: true,
   warpType: 'fractal',
@@ -78,7 +82,18 @@ const defaultParams = {
   gravelScale: 12.0,
   sedimentCurvatureIntensity: 0.5,
 
-  // Scatter layers (initially one layer for trees)
+  // Texture maps and advanced texturing
+  albedoMapUrl: '',
+  normalMapUrl: '',
+  roughnessMapUrl: '',
+  displacementMapUrl: '',
+  textureScale: 20.0,
+  normalMapStrength: 1.0,
+  displacementScale: 0.02,
+  roughnessMultiplier: 1.0,
+  albedoIntensity: 0.6,
+
+  // Scatter layers (initially one layer for trees and one for grass)
   scatterLayers: [
     {
       id: 1,
@@ -95,7 +110,8 @@ const defaultParams = {
       seed: 42,
       debug: false,
       negativeAffinityType: '',
-      negativeAffinityRadius: 0.4
+      negativeAffinityRadius: 0.4,
+      maxPoints: 2000
     },
     {
       id: 2,
@@ -112,7 +128,8 @@ const defaultParams = {
       seed: 43,
       debug: false,
       negativeAffinityType: '',
-      negativeAffinityRadius: 0.0
+      negativeAffinityRadius: 0.0,
+      maxPoints: 2000
     }
   ]
 };
@@ -384,6 +401,7 @@ function App() {
 
   const handlePresetSelect = (presetParams) => {
     setParams(prev => ({
+      ...defaultParams, // ensures all keys are present
       ...prev,
       ...presetParams,
       // Preserve these values from current state
