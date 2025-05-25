@@ -2,8 +2,6 @@
 // Service for generating scatter masks and scatter points for procedural terrain scattering
 // Inspired by modern approaches like GeoScatter
 
-import { createImprovedNoise2D } from './TerrainGeneratorService';
-
 // Constants for terrain types
 const TERRAIN_TYPES = {
   ALL: 'all',
@@ -49,23 +47,30 @@ export function generateScatterMask(heightmap, width, height, params = {}) {
   validateParams({ heightmap, width, height }, ['heightmap', 'width', 'height']);
   const { maskThreshold = DEFAULT_MASK_THRESHOLD, scatterOn = DEFAULT_SCATTER_ON } = params;
   const mask = new Uint8Array(width * height);
-  for (let i = 0; i < width * height; i++) {
-    const h = heightmap[i];
-    let inMask = false;
-    switch (scatterOn) {
-      case TERRAIN_TYPES.MOUNTAIN:
-        inMask = h > maskThreshold;
-        break;
-      case TERRAIN_TYPES.VALLEY:
-        inMask = h < maskThreshold * 0.5;
-        break;
-      case TERRAIN_TYPES.PLAIN:
-        inMask = h >= maskThreshold * 0.5 && h <= maskThreshold;
-        break;
-      default:
-        inMask = h >= maskThreshold;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      if (x === 0 || x === width - 1 || y === 0 || y === height - 1) {
+        mask[i] = 0;
+        continue;
+      }
+      const h = heightmap[i];
+      let inMask = false;
+      switch (scatterOn) {
+        case TERRAIN_TYPES.MOUNTAIN:
+          inMask = h > maskThreshold;
+          break;
+        case TERRAIN_TYPES.VALLEY:
+          inMask = h < maskThreshold * 0.5;
+          break;
+        case TERRAIN_TYPES.PLAIN:
+          inMask = h >= maskThreshold * 0.5 && h <= maskThreshold;
+          break;
+        default:
+          inMask = h >= maskThreshold;
+      }
+      mask[i] = inMask ? 1 : 0;
     }
-    mask[i] = inMask ? 1 : 0;
   }
   return mask;
 }
@@ -135,7 +140,7 @@ export function generatePoissonScatterPoints(mask, width, height, params = {}) {
 
   // Helper to check if a candidate is valid
   function isValidCandidate(x, y) {
-    if (x < 0 || x >= width || y < 0 || y >= height) return false;
+    if (x < 1 || x >= width - 1 || y < 1 || y >= height - 1) return false;
     if (mask[Math.floor(y) * width + Math.floor(x)] !== 1) return false;
     // Slope filtering
     if (heightmap) {

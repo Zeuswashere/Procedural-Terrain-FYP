@@ -3,12 +3,10 @@ const CAMERA_POSITION = [15, 15, 15];
 const CAMERA_FOV = 50;
 const GRID_HELPER_ARGS = [20, 20, '#444', '#222'];
 const AXES_HELPER_ARGS = [5];
-const SHADOW_MAP_SIZE = [2048, 2048];
 
-import React, { useMemo, useRef, useEffect } from 'react';
+import React, { useMemo } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
-import { Object3D } from 'three';
 import SettingsPanel from './components/SettingsPanel';
 import PresetPanel from './components/PresetPanel';
 import { createImprovedNoise2D, createErosionKernel, generateTerrain } from './services/TerrainGeneratorService';
@@ -196,9 +194,6 @@ function coerceNumericParams(params) {
 function App() {
   const [rawParams, setParams] = usePersistentState('terrainParams', defaultParams);
   const params = coerceNumericParams(rawParams);
-
-  // Helper to convert degrees to radians
-  const toRad = deg => (deg * Math.PI) / 180;
 
   const noise2D = useMemo(() => createImprovedNoise2D(params.seed), [params.seed]);
   const erosionKernel = useMemo(() => createErosionKernel(params.erosionRadius), [params.erosionRadius]);

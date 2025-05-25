@@ -56,7 +56,6 @@ function generateCarpetGrassInstances(clumpCenters, bladesPerClump = 60, clumpRa
   clumpCenters.forEach(pt => {
     const centerX = (pt.x / (width - 1) - 0.5) * params.width;
     const centerY = (pt.y / (height - 1) - 0.5) * params.height;
-    const idx = pt.y * width + pt.x;
     const centerZ = getZ(pt.x, pt.y);
     for (let i = 0; i < bladesPerClump; i++) {
       // Each chunk = 3 cross blades (0, 60, 120 deg)

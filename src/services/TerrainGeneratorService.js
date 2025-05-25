@@ -178,6 +178,24 @@ export const generateTerrain = (params, noise2D, erosionKernel) => {
     positions[i * 3 + 2] = finalHeight;
   }
 
+  // After the main height generation loop, blend edge vertices to 0 height for a margin of 1 grid cell.
+  for (let i = 0; i < positionAttr.count; i++) {
+    const x = positionAttr.getX(i);
+    const y = positionAttr.getY(i);
+    const gridX = Math.round((x + params.width / 2) / (params.width / params.widthSegments));
+    const gridY = Math.round((y + params.height / 2) / (params.height / params.heightSegments));
+    const width = params.widthSegments + 1;
+    const height = params.heightSegments + 1;
+    const margin = 1;
+    const edgeDist = Math.min(gridX, gridY, width - 1 - gridX, height - 1 - gridY);
+    if (edgeDist < margin) {
+      // Blend to 0 using smoothstep
+      const t = edgeDist / margin;
+      const orig = positions[i * 3 + 2];
+      positions[i * 3 + 2] = orig * t;
+    }
+  }
+
   // Apply erosion if enabled
   if (params.applyErosion) {
     applyErosion(positions, width, height, params, erosionKernel);
@@ -329,6 +347,9 @@ const applyErosion = (positions, width, height, params, erosionKernel) => {
           }
           break;
         }
+        default: {
+          throw new Error('Unknown erosion type');
+        }
       }
     }
     
@@ -355,24 +376,24 @@ const applySmoothing = (positions, width, height, params) => {
     for (let i = 0; i < positions.length; i += 3) {
       const x = (i / 3) % width;
       const y = Math.floor((i / 3) / width);
-      
-      if (x === 0 || x === width - 1 || y === 0 || y === height - 1) continue;
-      
       let sum = positions[i + 2] * kernelWeight;
-      
+      let totalWeight = kernelWeight;
       for (const {x: dx, y: dy, weight} of smoothKernel) {
-        const nIdx = (y + dy) * width + (x + dx);
-        sum += positions[nIdx * 3 + 2] * weight;
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx >= 0 && nx < width && ny >= 0 && ny < height) {
+          const nIdx = (ny * width + nx) * 3 + 2;
+          sum += positions[nIdx] * weight;
+          totalWeight += weight;
+        }
       }
-      
-      const avg = sum / (kernelWeight * 2);
+      const avg = sum / (totalWeight);
       tempPositions[i + 2] = THREE.MathUtils.lerp(
-        positions[i + 2], 
-        avg, 
+        positions[i + 2],
+        avg,
         params.smoothFactor
       );
     }
-    
     positions.set(tempPositions);
   }
 }; 
