@@ -69,13 +69,16 @@ export const InstancedBillboardTrees = ({ points, getZ, width, height, layer, pa
       // Randomize scale, Y rotation, and horizontal flip
       const scale = layer.scale * (0.8 + rand * 0.6);
       const flip = rand2 < 0.5 ? 1 : -1; // 50% chance to flip horizontally
-      const yRot = rand3 * Math.PI * 2; // Random Y rotation
       // Billboard: look at camera, offset up by half height
       tempObj.current.position.set(x, z + 0.5 * scale, y);
       tempObj.current.scale.set(scale * flip, scale, scale); // flip X for mirroring
-      // Face the camera (Y axis up), then apply random Y rotation
-      tempObj.current.lookAt(camera.position.x, tempObj.current.position.y, camera.position.z);
-      tempObj.current.rotateY(yRot);
+      // --- Y-axis billboarding ---
+      // Calculate angle to camera in XZ plane
+      const dx = camera.position.x - tempObj.current.position.x;
+      const dz = camera.position.z - tempObj.current.position.z;
+      const angle = Math.atan2(dx, dz); // Y-axis rotation
+      tempObj.current.rotation.set(0, angle, 0);
+      // --- End Y-axis billboarding ---
       tempObj.current.updateMatrix();
       meshRef.current.setMatrixAt(i, tempObj.current.matrix);
     });
