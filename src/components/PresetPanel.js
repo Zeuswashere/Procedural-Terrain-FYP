@@ -1,5 +1,6 @@
 import React from 'react';
 import PropTypes from 'prop-types';
+import { FaLayerGroup, FaCheck } from 'react-icons/fa';
 
 const presets = {
   mountains: {
@@ -65,46 +66,63 @@ const presets = {
 };
 
 const PresetPanel = ({ onSelectPreset }) => {
+  const [active, setActive] = React.useState(null);
+
   return (
     <div style={{
       position: 'absolute',
-      top: '20px',
-      right: '20px',
-      backgroundColor: 'rgba(42, 42, 42, 0.9)',
-      padding: '15px',
-      borderRadius: '8px',
-      boxShadow: '0 4px 6px rgba(0, 0, 0, 0.3)',
-      zIndex: 1000
+      top: 24,
+      right: 24,
+      background: 'rgba(35,36,58,0.82)',
+      backdropFilter: 'blur(8px)',
+      WebkitBackdropFilter: 'blur(8px)',
+      padding: '22px 22px 18px 22px',
+      borderRadius: 18,
+      boxShadow: '0 8px 32px 0 rgba(110,193,228,0.18)',
+      zIndex: 1000,
+      minWidth: 220,
+      maxWidth: '90vw',
+      fontFamily: 'Inter, Segoe UI, Arial, sans-serif',
+      fontSize: 15,
+      color: '#f3f3f3',
+      border: '1.5px solid #333a',
+      transition: 'box-shadow 0.3s, border 0.3s',
+      animation: 'fadeInPanel 0.5s cubic-bezier(.4,2,.6,1)'
     }}>
-      <h3 style={{ 
-        color: '#9cdcfe', 
-        margin: '0 0 15px 0',
-        fontSize: '16px',
-        borderBottom: '1px solid #444'
-      }}>
-        Terrain Presets
-      </h3>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+      <style>{`
+        @keyframes fadeInPanel { from { opacity: 0; transform: translateY(-16px) scale(0.98); } to { opacity: 1; transform: none; } }
+      `}</style>
+      <div style={{ display: 'flex', alignItems: 'center', marginBottom: 14 }}>
+        <FaLayerGroup style={{ color: '#6ec1e4', fontSize: 22, marginRight: 10 }} />
+        <span style={{ fontWeight: 800, fontSize: 18, letterSpacing: 0.2, color: '#6ec1e4' }}>Terrain Presets</span>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {Object.entries(presets).map(([key, preset]) => (
           <button
             key={key}
-            onClick={() => onSelectPreset(preset.params)}
+            onClick={() => { onSelectPreset(preset.params); setActive(key); }}
             style={{
-              padding: '8px 12px',
-              backgroundColor: '#3c3c3c',
-              border: '1px solid #666',
-              borderRadius: '4px',
-              color: '#fff',
+              padding: '10px 18px',
+              background: active === key ? 'linear-gradient(90deg, #6ec1e4 60%, #e4b06e 100%)' : 'rgba(60,60,80,0.85)',
+              border: 'none',
+              borderRadius: 32,
+              color: active === key ? '#23243a' : '#fff',
+              fontWeight: 700,
+              fontSize: 15,
               cursor: 'pointer',
-              fontSize: '14px',
-              transition: 'all 0.2s ease',
-              ':hover': {
-                backgroundColor: '#4c4c4c',
-                borderColor: '#888'
-              }
+              boxShadow: active === key ? '0 2px 12px 0 #6ec1e488' : '0 1px 4px 0 #23243a22',
+              outline: 'none',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              position: 'relative',
+              transition: 'background 0.18s, color 0.18s, box-shadow 0.18s',
             }}
+            onMouseOver={e => { if (active !== key) e.currentTarget.style.background = 'rgba(110,193,228,0.18)'; }}
+            onMouseOut={e => { if (active !== key) e.currentTarget.style.background = 'rgba(60,60,80,0.85)'; }}
           >
             {preset.name}
+            {active === key && <FaCheck style={{ marginLeft: 8, color: '#23243a', fontSize: 18 }} />}
           </button>
         ))}
       </div>

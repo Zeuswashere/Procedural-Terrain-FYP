@@ -19,15 +19,16 @@ import InstancedGrassClumps from './components/InstancedGrassClumps';
 
 // Default parameters
 const defaultParams = {
-  // Base terrain parameters
+  // Unified terrain parameters
+  size: 10, // unified width/height
+  detail: 200, // unified widthSegments/heightSegments
   width: 10,
   height: 10,
   widthSegments: 200,
   heightSegments: 200,
   
   // Multi-layered noise parameters
-  amplitude: 100,
-  frequency: 0.01,
+  amplitude: 1.0, // Height Range
   octaves: 6,
   lacunarity: 2.0,
   gain: 0.5,
@@ -162,8 +163,9 @@ function limitPoints(points, maxPoints) {
 // Helper to coerce numeric params to numbers
 function coerceNumericParams(params) {
   const numericKeys = [
+    'size', 'detail',
     'width', 'height', 'widthSegments', 'heightSegments',
-    'amplitude', 'frequency', 'octaves', 'lacunarity', 'gain',
+    'amplitude', 'octaves', 'lacunarity', 'gain',
     'ridgedOffset', 'warpStrength', 'warpFrequency', 'warpIterations',
     'waterLevel', 'erosionIterations', 'erosionFactor', 'erosionRadius',
     'smoothIterations', 'smoothFactor',
@@ -193,11 +195,20 @@ function coerceNumericParams(params) {
 
 function App() {
   const [rawParams, setParams] = usePersistentState('terrainParams', defaultParams);
+  // Sync unified fields
+  React.useEffect(() => {
+    if (rawParams.size !== rawParams.width || rawParams.size !== rawParams.height) {
+      setParams(prev => ({ ...prev, width: prev.size, height: prev.size }));
+    }
+    if (rawParams.detail !== rawParams.widthSegments || rawParams.detail !== rawParams.heightSegments) {
+      setParams(prev => ({ ...prev, widthSegments: prev.detail, heightSegments: prev.detail }));
+    }
+  }, [rawParams.size, rawParams.detail]);
   const params = coerceNumericParams(rawParams);
 
   const noise2D = useMemo(() => createImprovedNoise2D(params.seed), [params.seed]);
   const erosionKernel = useMemo(() => createErosionKernel(params.erosionRadius), [params.erosionRadius]);
-  const terrainGeometry = useMemo(() => generateTerrain(params, noise2D, erosionKernel), [params, noise2D, erosionKernel]);
+  const terrainGeometry = useMemo(() => generateTerrain({ ...params, frequency: 0.15 }, noise2D, erosionKernel), [params, noise2D, erosionKernel]);
 
   const [terrainMaterial, setTerrainMaterial] = React.useState(null);
   React.useEffect(() => {
@@ -395,10 +406,12 @@ function App() {
       ...prev,
       ...presetParams,
       // Preserve these values from current state
-      width: prev.width,
-      height: prev.height,
-      widthSegments: prev.widthSegments,
-      heightSegments: prev.heightSegments,
+      size: prev.size,
+      detail: prev.detail,
+      width: prev.size,
+      height: prev.size,
+      widthSegments: prev.detail,
+      heightSegments: prev.detail,
       seed: prev.seed
     }));
   };
