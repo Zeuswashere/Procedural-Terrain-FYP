@@ -21,11 +21,7 @@ import InstancedGrassClumps from './components/InstancedGrassClumps';
 const defaultParams = {
   // Unified terrain parameters
   size: 10, // unified width/height
-  detail: 200, // unified widthSegments/heightSegments
-  width: 10,
-  height: 10,
-  widthSegments: 200,
-  heightSegments: 200,
+  detail: 250, // unified widthSegments/heightSegments
   
   // Multi-layered noise parameters
   amplitude: 1.0, // Height Range

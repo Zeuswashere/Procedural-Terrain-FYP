@@ -22,7 +22,7 @@ const ParameterControl = ({
   const [sliderHover, setSliderHover] = React.useState(false);
   const [sliderFocus, setSliderFocus] = React.useState(false);
   const showBubble = sliderHover || sliderFocus;
-
+  
   return (
     <div style={{
       marginBottom: 18,
@@ -52,17 +52,17 @@ const ParameterControl = ({
         {label}
         {description && <span style={{ color: descColor, fontWeight: 400, fontSize: 13, marginLeft: 6 }}>{description}</span>}
       </label>
-      {type === 'range' && (
+        {type === 'range' && (
         <div style={{ display: 'flex', alignItems: 'center', marginTop: 10, position: 'relative', minHeight: 44 }}>
           <div style={{ flex: 1, position: 'relative', height: 36, display: 'flex', alignItems: 'center' }}>
-            <input
-              type="range"
-              min={min}
-              max={max}
-              step={step}
-              value={value}
+            <input 
+              type="range" 
+              min={min} 
+              max={max} 
+              step={step} 
+              value={value} 
               aria-label={label}
-              onChange={e => onChange(e.target.value)}
+              onChange={e => { e.preventDefault(); onChange(e.target.value); }} 
               style={{
                 width: '100%',
                 height: 8,
@@ -142,14 +142,14 @@ const ParameterControl = ({
               {value}
             </span>
           </div>
-          <input
-            type="number"
-            min={min}
-            max={max}
-            step={step}
-            value={value}
+            <input
+              type="number"
+              min={min}
+              max={max}
+              step={step}
+              value={value}
             aria-label={label + ' value'}
-            onChange={e => onChange(e.target.value)}
+              onChange={e => { e.preventDefault(); onChange(e.target.value); }}
             style={{
               width: 60,
               marginLeft: 12,
@@ -164,17 +164,17 @@ const ParameterControl = ({
               boxShadow: sliderFocus ? focusShadow : undefined,
               transition: 'box-shadow 0.2s',
             }}
-          />
-        </div>
-      )}
+            />
+          </div>
+        )}
       {type === 'number' && (
-        <input
-          type="number"
-          min={min}
-          max={max}
+        <input 
+          type="number" 
+          min={min} 
+          max={max} 
           step={step}
-          value={value}
-          onChange={e => onChange(e.target.value)}
+          value={value} 
+          onChange={e => { e.preventDefault(); onChange(e.target.value); }} 
           style={{
             width: '100%',
             padding: '7px 10px',
@@ -192,10 +192,10 @@ const ParameterControl = ({
       )}
       {type === 'checkbox' && (
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', marginTop: 2 }}>
-          <input
-            type="checkbox"
-            checked={value}
-            onChange={e => onChange(e.target.checked)}
+        <input 
+          type="checkbox" 
+          checked={value} 
+          onChange={e => { e.preventDefault(); onChange(e.target.checked); }} 
             style={{
               width: 20,
               height: 20,
@@ -208,13 +208,13 @@ const ParameterControl = ({
               outline: 'none',
               transition: 'box-shadow 0.2s',
             }}
-          />
+        />
         </label>
       )}
       {type === 'select' && (
-        <select
-          value={value}
-          onChange={e => onChange(e.target.value)}
+        <select 
+          value={value} 
+          onChange={e => { e.preventDefault(); onChange(e.target.value); }} 
           style={{
             width: '100%',
             padding: '7px 10px',
@@ -239,10 +239,10 @@ const ParameterControl = ({
         </select>
       )}
       {type === 'color' && (
-        <input
-          type="color"
-          value={value}
-          onChange={e => onChange(e.target.value)}
+        <input 
+          type="color" 
+          value={value} 
+          onChange={e => { e.preventDefault(); onChange(e.target.value); }} 
           style={{
             width: 40,
             height: 32,
@@ -261,7 +261,7 @@ const ParameterControl = ({
         <input
           type="text"
           value={value}
-          onChange={e => onChange(e.target.value)}
+          onChange={e => { e.preventDefault(); onChange(e.target.value); }}
           style={{
             width: '100%',
             padding: '7px 10px',

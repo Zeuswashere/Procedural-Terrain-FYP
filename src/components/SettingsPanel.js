@@ -163,6 +163,7 @@ const SettingsPanel = ({ params, onParamChange, onReset }) => {
           <ParameterControl label="Moisture Scale" type="range" min={0.1} max={5.0} step={0.1} value={params.moistureScale} onChange={value => handleParamChange('moistureScale', +value)} description="Controls the amount of green (vegetation) in the texture." />
           <ParameterControl label="Moisture Noise" type="range" min={0.01} max={1.0} step={0.01} value={params.moistureNoiseScale} onChange={value => handleParamChange('moistureNoiseScale', +value)} description="Adds randomness to the moisture map." />
           <ParameterControl label="Texture Resolution" type="range" min={0.5} max={6.0} step={0.1} value={params.textureResolution || 1.0} onChange={value => handleParamChange('textureResolution', +value)} description="Controls the sharpness of the texture." />
+          <ParameterControl label="Albedo Intensity" type="range" min={0} max={1} step={0.01} value={params.albedoIntensity || 0.6} onChange={value => handleParamChange('albedoIntensity', +value)} description="Blend between procedural and texture color (0 = procedural, 1 = texture)." />
         </CollapsibleSection>
         <CollapsibleSection title="Water" defaultOpen={false}>
           <ParameterControl label="Enable Water" type="checkbox" value={params.enableWater} onChange={value => handleParamChange('enableWater', +value)} description="Add a water plane at a given height." />
