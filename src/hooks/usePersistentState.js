@@ -20,7 +20,8 @@ const usePersistentState = (key, defaultValue) => {
         if (typeof parsedValue.rockColor === 'string') parsedValue.rockColor = new THREE.Color(parsedValue.rockColor);
         if (typeof parsedValue.snowColor === 'string') parsedValue.snowColor = new THREE.Color(parsedValue.snowColor);
         
-        return parsedValue;
+        // Merge with defaults to ensure all keys are present
+        return { ...defaultValue, ...parsedValue };
       } catch (error) {
         console.error('Error parsing stored value:', error);
         return defaultValue;
