@@ -151,15 +151,10 @@ const SettingsPanel = ({ params, onParamChange, onReset }) => {
           <ParameterControl label="Warp Iterations" type="range" min="1" max="5" step="1" value={params.warpIterations} onChange={v => handleParamChange('warpIterations', +v)} />
         </CollapsibleSection>
         <CollapsibleSection title="Erosion">
-          <ParameterControl label="Enable Erosion" type="checkbox" value={params.applyErosion} onChange={v => handleParamChange('applyErosion', v)} description="Simulate natural erosion for more realistic terrain." />
-          <ParameterControl label="Erosion Type" type="select" value={params.erosionType} onChange={v => handleParamChange('erosionType', v)} options={[
-            { value: 'hydraulic', label: 'Hydraulic' },
-            { value: 'thermal', label: 'Thermal' },
-            { value: 'tectonic', label: 'Tectonic' }
-          ]} />
-          <ParameterControl label="Erosion Iterations" type="range" min="0" max="200" step="10" value={params.erosionIterations} onChange={v => handleParamChange('erosionIterations', +v)} description="How many times to apply erosion." />
-          <ParameterControl label="Erosion Strength" type="range" min="0" max="0.2" step="0.01" value={params.erosionFactor} onChange={v => handleParamChange('erosionFactor', +v)} description="How strongly erosion affects the terrain." />
-          <ParameterControl label="Erosion Radius" type="range" min="1" max="10" step="1" value={params.erosionRadius} onChange={v => handleParamChange('erosionRadius', +v)} description="How far erosion spreads from each point." />
+          <ParameterControl label="Enable Erosion" type="checkbox" value={params.applyErosion} onChange={v => handleParamChange('applyErosion', v)} description="Simulate thermal erosion for more realistic terrain." />
+          <ParameterControl label="Erosion Passes" type="range" min="1" max="500" step="1" value={params.erosionIterations} onChange={v => handleParamChange('erosionIterations', +v)} description="Number of thermal erosion passes." />
+          <ParameterControl label="Erosion Strength" type="range" min="0.01" max="0.5" step="0.01" value={params.erosionFactor} onChange={v => handleParamChange('erosionFactor', +v)} description="How strongly erosion moves material." />
+          <ParameterControl label="Talus Angle" type="range" min="0.001" max="0.2" step="0.001" value={params.talusAngle || 0.05} onChange={v => handleParamChange('talusAngle', +v)} description="Slope threshold for material movement (lower = more erosion)." />
         </CollapsibleSection>
         <CollapsibleSection title="Smoothing" defaultOpen={false}>
           <ParameterControl label="Enable Smoothing" type="checkbox" value={params.applySmoothing} onChange={v => handleParamChange('applySmoothing', v)} description="Smooth out sharp terrain features." />

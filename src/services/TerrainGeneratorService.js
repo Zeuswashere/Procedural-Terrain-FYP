@@ -208,7 +208,7 @@ export const generateTerrain = (params, noise2D, erosionKernel) => {
   }
   // Erosion and smoothing (as before)
   if (params.applyErosion) {
-    applyErosion(positions, width, height, params, erosionKernel);
+    applyErosion(positions, width, height, params);
   }
   if (params.applySmoothing) {
     applySmoothing(positions, width, height, params);
@@ -219,155 +219,61 @@ export const generateTerrain = (params, noise2D, erosionKernel) => {
   return { geometry, slopeMap, curvatureMap, flowMap };
 };
 
-const applyErosion = (positions, width, height, params, erosionKernel) => {
-  const tempPositions = new Float32Array(positions);
-  const waterMap = new Float32Array(positions.length / 3);
-  const sedimentMap = new Float32Array(positions.length / 3);
-  const velocityMap = new Float32Array(positions.length / 3);
-  
-  // Initialize water and sediment maps
-  for (let i = 0; i < waterMap.length; i++) {
-    waterMap[i] = 0.0;
-    sedimentMap[i] = 0.0;
-    velocityMap[i] = 0.0;
-  }
-
-  // Enhanced erosion simulation with more visible effects
-  for (let iter = 0; iter < params.erosionIterations; iter++) {
-    // Simulate rainfall with increased intensity
-    for (let i = 0; i < waterMap.length; i++) {
-      waterMap[i] += (params.rainRate || 0.01) * 2.0; // Doubled rainfall
-    }
-
-    // Process each cell
-    for (let i = 0; i < positions.length; i += 3) {
-      const x = (i / 3) % width;
-      const y = Math.floor((i / 3) / width);
-      
-      if (x < params.erosionRadius || x >= width - params.erosionRadius || 
-          y < params.erosionRadius || y >= height - params.erosionRadius) continue;
-          
-      const centerIdx = y * width + x;
-      const centerZ = positions[centerIdx * 3 + 2];
-      
-      // Calculate height differences and slopes with enhanced sensitivity
-      let maxSlope = 0;
-      let flowDir = { x: 0, y: 0 };
-      let totalDiff = 0;
-      let totalWeight = 0;
-      
-      // Enhanced slope calculation with 8-directional flow
-      const directions = [
-        {x: -1, y: -1}, {x: 0, y: -1}, {x: 1, y: -1},
-        {x: -1, y: 0},                 {x: 1, y: 0},
-        {x: -1, y: 1},  {x: 0, y: 1},  {x: 1, y: 1}
-      ];
-      
-      for (const dir of directions) {
-        const nx = x + dir.x;
-        const ny = y + dir.y;
-        if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
-        
-        const nIdx = ny * width + nx;
-        const nZ = positions[nIdx * 3 + 2];
-        const heightDiff = centerZ - nZ;
-        const dist = Math.sqrt(dir.x * dir.x + dir.y * dir.y);
-        const slope = heightDiff / dist;
-        
-        if (slope > maxSlope) {
-          maxSlope = slope;
-          flowDir = dir;
-        }
-        
-        totalDiff += heightDiff;
-        totalWeight += 1;
-      }
-      
-      const avgDiff = totalDiff / totalWeight;
-      
-      // Enhanced erosion types with more visible effects
-      switch(params.erosionType) {
-        case 'hydraulic': {
-          // Calculate water flow with increased impact
-          const waterAmount = waterMap[centerIdx];
-          const velocity = velocityMap[centerIdx];
-          
-          // Enhanced erosion based on water amount and velocity
-          if (waterAmount > 0 && maxSlope > 0) {
-            // Increased erosion factor for more visible effects
-            const erosionAmount = Math.min(
-              waterAmount * velocity * params.erosionFactor * 3.0,
-              maxSlope * params.erosionFactor * 2.0
-            );
-            
-            // Update height and sediment with more dramatic changes
-            tempPositions[centerIdx * 3 + 2] -= erosionAmount;
-            sedimentMap[centerIdx] += erosionAmount;
-            
-            // Enhanced water flow
-            const flowAmount = waterAmount * 0.2; // Increased flow rate
-            const targetIdx = (y + flowDir.y) * width + (x + flowDir.x);
-            waterMap[targetIdx] += flowAmount;
-            waterMap[centerIdx] -= flowAmount;
-            
-            // More dynamic velocity changes
-            velocityMap[centerIdx] = Math.max(0, velocity - 0.05);
-            velocityMap[targetIdx] = Math.min(1, velocity + maxSlope * 0.2);
-          }
-          break;
-        }
-        
-        case 'thermal': {
-          if (avgDiff > 0.05) { // Lowered threshold for more visible effects
-            // Enhanced thermal erosion with more dramatic changes
-            const thermalFactor = params.erosionFactor * (1 - Math.exp(-avgDiff * 2.0));
-            const erosionAmount = thermalFactor * 1.0; // Doubled effect
-            
-            tempPositions[centerIdx * 3 + 2] -= erosionAmount;
-            
-            // More pronounced material distribution
-            for (const {x: dx, y: dy, weight} of erosionKernel) {
-              if (dx === 0 && dy === 0) continue;
-              const nIdx = (y + dy) * width + (x + dx);
-              tempPositions[nIdx * 3 + 2] += erosionAmount * (weight / totalWeight) * 1.5;
+// Standalone, robust thermal erosion loop
+function thermalErosionPass(heights, width, height, nPasses, talusAngle, erosionFactor) {
+  const nCells = width * height;
+  const temp = new Float32Array(nCells);
+  for (let pass = 0; pass < nPasses; pass++) {
+    temp.set(heights);
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 1; x < width - 1; x++) {
+        const idx = y * width + x;
+        const center = heights[idx];
+        let totalExcess = 0;
+        let deltas = [];
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = x + dx;
+            const ny = y + dy;
+            const nIdx = ny * width + nx;
+            const neighbor = heights[nIdx];
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            const slope = (center - neighbor) / dist;
+            if (slope > talusAngle) {
+              deltas.push({ nIdx, slope, dist });
+              totalExcess += slope - talusAngle;
             }
           }
-          break;
         }
-        
-        case 'tectonic': {
-          if (Math.random() > 0.95) { // Increased frequency
-            // More dramatic tectonic movement
-            const faultDirection = Math.random() > 0.5 ? 1 : -1;
-            const displacement = faultDirection * params.erosionFactor * (1.0 + Math.random());
-            
-            // Enhanced fault line effect
-            for (let dy = -params.erosionRadius; dy <= params.erosionRadius; dy++) {
-              const ny = y + dy;
-              if (ny < 0 || ny >= height) continue;
-              
-              const nIdx = ny * width + x;
-              // More pronounced fault line
-              const faultIntensity = 1 - Math.pow(Math.abs(dy) / params.erosionRadius, 2);
-              tempPositions[nIdx * 3 + 2] += displacement * faultIntensity;
-            }
+        if (totalExcess > 0) {
+          for (const { nIdx, slope, dist } of deltas) {
+            const amount = erosionFactor * (slope - talusAngle) / totalExcess;
+            const mass = amount * dist;
+            temp[idx] -= mass;
+            temp[nIdx] += mass;
           }
-          break;
-        }
-        default: {
-          throw new Error('Unknown erosion type');
         }
       }
     }
-    
-    // Update positions
-    positions.set(tempPositions);
-    
-    // Slower evaporation for more sustained effects
-    for (let i = 0; i < waterMap.length; i++) {
-      waterMap[i] *= 0.98; // Reduced evaporation rate
-    }
+    heights.set(temp);
   }
+}
+
+// Main erosion entry point: pure thermal erosion
+const applyErosion = (positions, width, height, params) => {
+  const nCells = width * height;
+  const heights = new Float32Array(nCells);
+  for (let i = 0; i < nCells; i++) heights[i] = positions[i * 3 + 2];
+  thermalErosionPass(
+    heights,
+    width,
+    height,
+    params.erosionIterations || 30,
+    params.talusAngle || 0.05,
+    params.erosionFactor || 0.1
+  );
+  for (let i = 0; i < nCells; i++) positions[i * 3 + 2] = heights[i];
 };
 
 const applySmoothing = (positions, width, height, params) => {
