@@ -4,7 +4,7 @@ import ParameterControl from './ParameterControl';
 import { FaMountain, FaSlidersH, FaWater, FaLeaf, FaLayerGroup, FaEraser, FaMagic, FaPalette } from 'react-icons/fa';
 
 // eslint-disable-next-line no-unused-vars
-const SettingsPanel = ({ params, onParamChange, onReset }) => {
+const SettingsPanel = React.memo(({ params, onParamChange, onReset }) => {
   const handleParamChange = (key, value) => {
     onParamChange(key, value);
   };
@@ -20,6 +20,13 @@ const SettingsPanel = ({ params, onParamChange, onReset }) => {
     'Water': <FaWater style={{ marginRight: 8, color: '#6ec1e4' }} />,
     'Scatter Layers': <FaLayerGroup style={{ marginRight: 8, color: '#e4b06e' }} />
   };
+
+  // Memoize options arrays
+  const erosionTypeOptions = React.useMemo(() => [
+    { value: 'thermal', label: 'Thermal' },
+    { value: 'hydraulic', label: 'Hydraulic' },
+    { value: 'both', label: 'Both' }
+  ], []);
 
   const CollapsibleSection = ({ title, children, defaultOpen = true }) => {
     const [open, setOpen] = React.useState(defaultOpen);
@@ -57,22 +64,37 @@ const SettingsPanel = ({ params, onParamChange, onReset }) => {
   };
 
   return (
-    <div style={{
-      width: 'min(98vw, 340px)',
-      minWidth: 240,
-      maxWidth: 400,
-      height: '100vh',
-      padding: 0,
-      background: 'linear-gradient(160deg, #23243a 0%, #23243a 60%, #23243aee 100%)',
-      overflowY: 'auto',
-      borderRight: '1.5px solid #333',
-      fontFamily: 'Inter, Segoe UI, Arial, sans-serif',
-      fontSize: 15,
-      color: '#f3f3f3',
-      boxShadow: '2px 0 16px 0 rgba(0,0,0,0.10)',
-      position: 'relative',
-      zIndex: 10
-    }}>
+    <div
+      ref={panelRef => {
+        if (panelRef) {
+          // Restore scroll position after render
+          if (typeof window !== 'undefined' && window.__settingsPanelScroll !== undefined) {
+            panelRef.scrollTop = window.__settingsPanelScroll;
+          }
+        }
+      }}
+      onScroll={e => {
+        if (typeof window !== 'undefined') {
+          window.__settingsPanelScroll = e.currentTarget.scrollTop;
+        }
+      }}
+      style={{
+        width: 'min(98vw, 340px)',
+        minWidth: 240,
+        maxWidth: 400,
+        height: '100vh',
+        padding: 0,
+        background: 'linear-gradient(160deg, #23243a 0%, #23243a 60%, #23243aee 100%)',
+        overflowY: 'auto',
+        borderRight: '1.5px solid #333',
+        fontFamily: 'Inter, Segoe UI, Arial, sans-serif',
+        fontSize: 15,
+        color: '#f3f3f3',
+        boxShadow: '2px 0 16px 0 rgba(0,0,0,0.10)',
+        position: 'relative',
+        zIndex: 10
+      }}
+    >
       <div style={{
         position: 'sticky',
         top: 0,
@@ -151,10 +173,26 @@ const SettingsPanel = ({ params, onParamChange, onReset }) => {
           <ParameterControl label="Warp Iterations" type="range" min="1" max="5" step="1" value={params.warpIterations} onChange={v => handleParamChange('warpIterations', +v)} />
         </CollapsibleSection>
         <CollapsibleSection title="Erosion">
-          <ParameterControl label="Enable Erosion" type="checkbox" value={params.applyErosion} onChange={v => handleParamChange('applyErosion', v)} description="Simulate thermal erosion for more realistic terrain." />
-          <ParameterControl label="Erosion Passes" type="range" min="1" max="500" step="1" value={params.erosionIterations} onChange={v => handleParamChange('erosionIterations', +v)} description="Number of thermal erosion passes." />
-          <ParameterControl label="Erosion Strength" type="range" min="0.01" max="0.5" step="0.01" value={params.erosionFactor} onChange={v => handleParamChange('erosionFactor', +v)} description="How strongly erosion moves material." />
-          <ParameterControl label="Talus Angle" type="range" min="0.001" max="0.2" step="0.001" value={params.talusAngle || 0.05} onChange={v => handleParamChange('talusAngle', +v)} description="Slope threshold for material movement (lower = more erosion)." />
+          <ParameterControl label="Erosion Type" type="select" value={params.erosionType || 'thermal'} onChange={v => handleParamChange('erosionType', v)} options={erosionTypeOptions} description="Choose the erosion simulation type." />
+          <ParameterControl label="Enable Erosion" type="checkbox" value={params.applyErosion} onChange={v => handleParamChange('applyErosion', v)} description="Enable erosion simulation." />
+          {/* Thermal controls, shown if thermal or both */}
+          {['thermal', 'both'].includes(params.erosionType) && <>
+            <ParameterControl label="Erosion Passes" type="range" min="1" max="500" step="1" value={params.erosionIterations} onChange={v => handleParamChange('erosionIterations', +v)} description="Number of thermal erosion passes." />
+            <ParameterControl label="Erosion Strength" type="range" min="0.01" max="0.5" step="0.01" value={params.erosionFactor} onChange={v => handleParamChange('erosionFactor', +v)} description="How strongly thermal erosion moves material." />
+            <ParameterControl label="Talus Angle" type="range" min="0.001" max="0.2" step="0.001" value={params.talusAngle || 0.05} onChange={v => handleParamChange('talusAngle', +v)} description="Slope threshold for material movement (lower = more erosion)." />
+          </>}
+          {/* Hydraulic controls, shown if hydraulic or both */}
+          {['hydraulic', 'both'].includes(params.erosionType) && <>
+            <ParameterControl label="Hydraulic Passes" type="range" min="1" max="20" step="1" value={params.hydraulicPasses || 1} onChange={v => handleParamChange('hydraulicPasses', +v)} description="Number of hydraulic erosion passes." />
+            <ParameterControl label="Droplet Count" type="number" min="1000" max="200000" step="1000" value={params.dropCount || 50000} onChange={v => handleParamChange('dropCount', +v)} description="Number of simulated droplets per pass." />
+            <ParameterControl label="Max Droplet Steps" type="range" min="10" max="200" step="1" value={params.maxDropletSteps || 60} onChange={v => handleParamChange('maxDropletSteps', +v)} description="Max steps per droplet." />
+            <ParameterControl label="Evaporation Rate" type="range" min="0.001" max="0.2" step="0.001" value={params.evaporation || 0.01} onChange={v => handleParamChange('evaporation', +v)} description="How quickly water evaporates." />
+            <ParameterControl label="Erosion Speed" type="range" min="0.01" max="1.0" step="0.01" value={params.erodeSpeed || 0.3} onChange={v => handleParamChange('erodeSpeed', +v)} description="How quickly terrain is eroded by water." />
+            <ParameterControl label="Deposition Speed" type="range" min="0.01" max="1.0" step="0.01" value={params.depositSpeed || 0.3} onChange={v => handleParamChange('depositSpeed', +v)} description="How quickly sediment is deposited." />
+            <ParameterControl label="Sediment Capacity Factor" type="range" min="0.1" max="8.0" step="0.1" value={params.capacityFactor || 4.0} onChange={v => handleParamChange('capacityFactor', +v)} description="How much sediment water can carry." />
+            <ParameterControl label="Gravity" type="range" min="0.1" max="10.0" step="0.1" value={params.gravity || 4.0} onChange={v => handleParamChange('gravity', +v)} description="Gravity strength for droplets." />
+            <ParameterControl label="Inertia" type="range" min="0.0" max="1.0" step="0.01" value={params.inertia || 0.05} onChange={v => handleParamChange('inertia', +v)} description="How much droplets keep their direction." />
+          </>}
         </CollapsibleSection>
         <CollapsibleSection title="Smoothing" defaultOpen={false}>
           <ParameterControl label="Enable Smoothing" type="checkbox" value={params.applySmoothing} onChange={v => handleParamChange('applySmoothing', v)} description="Smooth out sharp terrain features." />
@@ -382,7 +420,7 @@ const SettingsPanel = ({ params, onParamChange, onReset }) => {
       </div>
     </div>
   );
-};
+});
 
 SettingsPanel.propTypes = {
   params: PropTypes.shape({
