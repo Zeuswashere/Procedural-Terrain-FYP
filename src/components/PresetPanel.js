@@ -18,8 +18,6 @@ const presets = {
       warpStrength: 0.25,
       warpFrequency: 0.2,
       warpIterations: 2,
-      erosionFactor: 0.04,
-      erosionRadius: 4,
       smoothFactor: 0.35
     }
   },
@@ -38,8 +36,6 @@ const presets = {
       warpStrength: 0,
       warpFrequency: 0,
       warpIterations: 0,
-      erosionFactor: 0.02,
-      erosionRadius: 5,
       smoothFactor: 0.7
     }
   },
@@ -58,8 +54,6 @@ const presets = {
       warpStrength: 0.3,
       warpFrequency: 0.2,
       warpIterations: 1,
-      erosionFactor: 0.03,
-      erosionRadius: 4,
       smoothFactor: 0.4
     }
   }

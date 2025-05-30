@@ -9,7 +9,7 @@ import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import SettingsPanel from './components/SettingsPanel';
 import PresetPanel from './components/PresetPanel';
-import { createImprovedNoise2D, createErosionKernel, generateTerrain } from './services/TerrainGeneratorService';
+import { createImprovedNoise2D, generateTerrain } from './services/TerrainGeneratorService';
 import { createTexturedTerrainMaterial, createWaterPlane } from './services/TerrainMaterialService';
 import usePersistentState from './hooks/usePersistentState';
 import Water from './components/Water';
@@ -42,13 +42,8 @@ const defaultParams = {
   warpFrequency: 0.02,
   warpIterations: 3,
   
-  // Progressive erosion
+  // Water
   waterLevel: 0.0,
-  applyErosion: false,
-  erosionType: 'thermal',
-  erosionIterations: 2000,
-  erosionFactor: 0.2,
-  erosionRadius: 2,
   
   // Smoothing
   applySmoothing: false,
@@ -68,7 +63,7 @@ const defaultParams = {
   // Texture resolution
   textureResolution: 1.0,
   
-  // Enhanced erosion parameters
+  // Enhanced texturing
   gravelIntensity: 0.5,
   gravelScale: 12.0,
   sedimentCurvatureIntensity: 0.5,
@@ -163,7 +158,7 @@ function coerceNumericParams(params) {
     'size', 'meshResolution',
     'amplitude', 'octaves', 'lacunarity', 'gain',
     'ridgedOffset', 'warpStrength', 'warpFrequency', 'warpIterations',
-    'waterLevel', 'erosionIterations', 'erosionFactor', 'erosionRadius',
+    'waterLevel',
     'smoothIterations', 'smoothFactor',
     'heightScale', 'rockHeight', 'terrainBlendSharpness', 'moistureScale', 'moistureNoiseScale',
     'textureResolution', 'gravelIntensity', 'gravelScale', 'sedimentCurvatureIntensity'
@@ -194,14 +189,13 @@ function App() {
   const params = coerceNumericParams(rawParams);
 
   const noise2D = useMemo(() => createImprovedNoise2D(params.seed), [params.seed]);
-  const erosionKernel = useMemo(() => createErosionKernel(params.erosionRadius), [params.erosionRadius]);
 
   // LOD/preview logic
   const previewResolution = 512;
   const useExportRes = params.useExportResolution;
   const effectiveResolution = useExportRes ? (params.meshResolution || 4096) : (params.meshResolution || previewResolution);
 
-  const { geometry, slopeMap, curvatureMap, flowMap } = useMemo(() => generateTerrain({ ...params, frequency: 0.15, meshResolution: effectiveResolution }, noise2D, erosionKernel), [params, noise2D, erosionKernel, effectiveResolution]);
+  const { geometry, slopeMap, curvatureMap, flowMap } = useMemo(() => generateTerrain({ ...params, frequency: 0.15, meshResolution: effectiveResolution }, noise2D), [params, noise2D, effectiveResolution]);
 
   const [terrainMaterial, setTerrainMaterial] = React.useState(null);
   React.useEffect(() => {

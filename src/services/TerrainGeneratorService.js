@@ -12,24 +12,7 @@ export const createImprovedNoise2D = (seed) => {
   };
 };
 
-export const createErosionKernel = (radius) => {
-  const kernel = [];
-  const radiusSq = radius * radius;
-  
-  for (let y = -radius; y <= radius; y++) {
-    for (let x = -radius; x <= radius; x++) {
-      const distSq = x * x + y * y;
-      if (distSq <= radiusSq) {
-        const weight = 1 - Math.sqrt(distSq) / radius;
-        kernel.push({ x, y, weight });
-      }
-    }
-  }
-  
-  return kernel;
-};
-
-export const generateTerrain = (params, noise2D, erosionKernel) => {
+export const generateTerrain = (params, noise2D) => {
   const meshResolution = params.meshResolution || 512;
   const geometry = new THREE.PlaneGeometry(
     params.width,
@@ -49,7 +32,10 @@ export const generateTerrain = (params, noise2D, erosionKernel) => {
   function simplex2(x, y) { return noise.simplex2(x, y); }
   function perlin2(x, y) { return noise.perlin2(x, y); }
   // Worley noise instance, more points for more natural look
-  const worley = new WorleyNoise({ numPoints: 32, seed: Math.floor(params.seed), dim: 2 });
+  const minPoints = 128;
+  const maxPoints = 4096;
+  const numPoints = Math.max(minPoints, Math.min(maxPoints, Math.floor(meshResolution * 2)));
+  const worley = new WorleyNoise({ numPoints, seed: Math.floor(params.seed), dim: 2 });
 
   const windDirection = params.windDirection || Math.PI / 4;
   const dirX = Math.cos(windDirection);
@@ -83,8 +69,10 @@ export const generateTerrain = (params, noise2D, erosionKernel) => {
         // Sample noises
         let vSimplex = simplex2(wx * freq, wy * freq);
         let vPerlin = perlin2(wx * freq, wy * freq);
-        // Worley: use normalized coordinates in [0,1]
-        let vWorley = worley.getEuclidean({ x: (wx / params.width + 0.5), y: (wy / params.height + 0.5) }, 1);
+        // Worley: use normalized coordinates in [0,1], clamped
+        let normX = clamp01(wx / params.width + 0.5);
+        let normY = clamp01(wy / params.height + 0.5);
+        let vWorley = worley.getEuclidean({ x: normX, y: normY }, 1);
         vWorley = 1.0 - 2.0 * vWorley;
         // Ridge transform
         vSimplex = ridgedOffset - Math.abs(vSimplex); vSimplex *= vSimplex;
@@ -206,16 +194,7 @@ export const generateTerrain = (params, noise2D, erosionKernel) => {
       positions[i * 3 + 2] = orig * t;
     }
   }
-  // Erosion and smoothing (as before)
-  if (params.applyErosion) {
-    applyErosion(positions, width, height, params, (done, total) => {
-      if (done === total) {
-        positionAttr.needsUpdate = true;
-        geometry.computeVertexNormals();
-        return { geometry, slopeMap, curvatureMap, flowMap };
-      }
-    });
-  }
+  // Smoothing (as before)
   if (params.applySmoothing) {
     applySmoothing(positions, width, height, params);
   }
@@ -223,91 +202,6 @@ export const generateTerrain = (params, noise2D, erosionKernel) => {
   geometry.computeVertexNormals();
   // Return geometry, slopeMap, curvatureMap, and flowMap for further use
   return { geometry, slopeMap, curvatureMap, flowMap };
-};
-
-// Standalone, robust thermal erosion loop
-function thermalErosionPass(heights, width, height, nPasses, talusAngle, erosionFactor) {
-  const nCells = width * height;
-  const temp = new Float32Array(nCells);
-  for (let pass = 0; pass < nPasses; pass++) {
-    temp.set(heights);
-    for (let y = 1; y < height - 1; y++) {
-      for (let x = 1; x < width - 1; x++) {
-        const idx = y * width + x;
-        const center = heights[idx];
-        let totalExcess = 0;
-        let deltas = [];
-        for (let dy = -1; dy <= 1; dy++) {
-          for (let dx = -1; dx <= 1; dx++) {
-            if (dx === 0 && dy === 0) continue;
-            const nx = x + dx;
-            const ny = y + dy;
-            const nIdx = ny * width + nx;
-            const neighbor = heights[nIdx];
-            const dist = Math.sqrt(dx * dx + dy * dy);
-            const slope = (center - neighbor) / dist;
-            if (slope > talusAngle) {
-              deltas.push({ nIdx, slope, dist });
-              totalExcess += slope - talusAngle;
-            }
-          }
-        }
-        if (totalExcess > 0) {
-          for (const { nIdx, slope, dist } of deltas) {
-            const amount = erosionFactor * (slope - talusAngle) / totalExcess;
-            const mass = amount * dist;
-            temp[idx] -= mass;
-            temp[nIdx] += mass;
-          }
-        }
-      }
-    }
-    heights.set(temp);
-  }
-}
-
-// Main erosion entry point: supports thermal, hydraulic, or both
-const applyErosion = (positions, width, height, params, onProgress) => {
-  const nCells = width * height;
-  const heights = new Float32Array(nCells);
-  for (let i = 0; i < nCells; i++) heights[i] = positions[i * 3 + 2];
-  if (params.erosionType === 'thermal' || params.erosionType === 'both') {
-    thermalErosionPass(
-      heights,
-      width,
-      height,
-      params.erosionIterations || 30,
-      params.talusAngle || 0.05,
-      params.erosionFactor || 0.1
-    );
-  }
-  if (params.erosionType === 'hydraulic' || params.erosionType === 'both') {
-    // Run hydraulic erosion for hydraulicPasses batches
-    let pass = 0;
-    function runNextHydraulicPass() {
-      if (pass >= (params.hydraulicPasses || 1)) {
-        for (let i = 0; i < nCells; i++) positions[i * 3 + 2] = heights[i];
-        if (onProgress) onProgress(1, 1); // done
-        return;
-      }
-      runHydraulicErosionBatched(
-        heights,
-        width,
-        height,
-        params,
-        (done, total) => {
-          if (onProgress) onProgress(pass + done / total, (params.hydraulicPasses || 1));
-          if (done === total) {
-            pass++;
-            runNextHydraulicPass();
-          }
-        }
-      );
-    }
-    runNextHydraulicPass();
-    return; // async, will write back when done
-  }
-  for (let i = 0; i < nCells; i++) positions[i * 3 + 2] = heights[i];
 };
 
 const applySmoothing = (positions, width, height, params) => {
@@ -345,112 +239,5 @@ const applySmoothing = (positions, width, height, params) => {
   }
 };
 
-// Hydraulic erosion droplet simulator (batched, pure JS)
-export function runHydraulicErosionBatched(heightmap, width, height, params, onProgress) {
-  const dropCount = params.dropCount || 50000;
-  const maxSteps = params.maxDropletSteps || 60;
-  const batchSize = params.batchSize || 1000;
-  const inertia = params.inertia || 0.05;
-  const gravity = params.gravity || 4.0;
-  const minWater = params.minWater || 0.01;
-  const evaporate = params.evaporation || 0.01;
-  const capacityFactor = params.capacityFactor || 4.0;
-  const depositSpeed = params.depositSpeed || 0.3;
-  const erodeSpeed = params.erodeSpeed || 0.3;
-  const initialWater = params.initialWater || 1.0;
-  const initialSpeed = params.initialSpeed || 1.0;
-  const minHeight = 0; // base level, never go below this
-
-  let dropletIndex = 0;
-  function processBatch() {
-    const end = Math.min(dropletIndex + batchSize, dropCount);
-    for (; dropletIndex < end; dropletIndex++) {
-      // Initialize droplet
-      let x = Math.random() * (width - 2) + 1;
-      let y = Math.random() * (height - 2) + 1;
-      let vx = 0, vy = 0;
-      let water = initialWater;
-      let speed = initialSpeed;
-      let sediment = 0;
-      for (let step = 0; step < maxSteps; step++) {
-        // Bilinear sample height and gradient
-        const xi = Math.floor(x), yi = Math.floor(y);
-        const xf = x - xi, yf = y - yi;
-        const idx = yi * width + xi;
-        // Heights at corners
-        const h00 = heightmap[idx];
-        const h10 = heightmap[idx + 1];
-        const h01 = heightmap[idx + width];
-        const h11 = heightmap[idx + width + 1];
-        // Bilinear height
-        const h0 = h00 * (1 - xf) + h10 * xf;
-        const h1 = h01 * (1 - xf) + h11 * xf;
-        const heightHere = h0 * (1 - yf) + h1 * yf;
-        // Gradient (central diff)
-        const gradX = ((h10 - h00) * (1 - yf) + (h11 - h01) * yf);
-        const gradY = ((h01 - h00) * (1 - xf) + (h11 - h10) * xf);
-        // Update velocity
-        vx = vx * inertia - gradX * (1 - inertia);
-        vy = vy * inertia - gradY * (1 - inertia);
-        // Normalize velocity
-        const vLen = Math.sqrt(vx * vx + vy * vy);
-        if (vLen === 0) break;
-        vx /= vLen; vy /= vLen;
-        // Move
-        x += vx;
-        y += vy;
-        if (x < 1 || x >= width - 2 || y < 1 || y >= height - 2) break;
-        // New height
-        const xi2 = Math.floor(x), yi2 = Math.floor(y);
-        const idx2 = yi2 * width + xi2;
-        const h00_2 = heightmap[idx2];
-        const h10_2 = heightmap[idx2 + 1];
-        const h01_2 = heightmap[idx2 + width];
-        const h11_2 = heightmap[idx2 + width + 1];
-        const xf2 = x - xi2, yf2 = y - yi2;
-        const h0_2 = h00_2 * (1 - xf2) + h10_2 * xf2;
-        const h1_2 = h01_2 * (1 - xf2) + h11_2 * xf2;
-        const newHeight = h0_2 * (1 - yf2) + h1_2 * yf2;
-        const deltaH = newHeight - heightHere;
-        // If can't move downhill, deposit all sediment and stop
-        if (deltaH >= 0) {
-          heightmap[idx2] += sediment;
-          if (heightmap[idx2] < minHeight) heightmap[idx2] = minHeight;
-          break;
-        }
-        // Sediment capacity
-        const capacity = Math.max(-deltaH * speed * water * capacityFactor, 0.01);
-        // Erode or deposit
-        if (sediment > capacity) {
-          // Deposit
-          const deposit = (sediment - capacity) * depositSpeed;
-          heightmap[idx2] += deposit;
-          if (heightmap[idx2] < minHeight) heightmap[idx2] = minHeight;
-          sediment -= deposit;
-        } else {
-          // Erode, but never below minHeight and never more than maxErodeStep
-          const maxErode = Math.max(0, heightmap[idx2] - minHeight);
-          const maxErodeStep = Math.max(0.01, heightmap[idx2] * 0.2); // 20% of local height, or at least 0.01
-          const erode = Math.min((capacity - sediment) * erodeSpeed, maxErode, maxErodeStep);
-          heightmap[idx2] -= erode;
-          if (heightmap[idx2] < minHeight) heightmap[idx2] = minHeight;
-          sediment += erode;
-        }
-        // Update speed and water
-        speed = Math.sqrt(speed * speed + deltaH * gravity);
-        water *= (1 - evaporate);
-        if (water < minWater) break;
-      }
-    }
-    if (onProgress) onProgress(dropletIndex, dropCount);
-    if (dropletIndex < dropCount) {
-      setTimeout(processBatch, 0); // Pause for UI
-    } else {
-      // Final pass: clamp all heights to minHeight
-      for (let i = 0; i < heightmap.length; i++) {
-        if (!isFinite(heightmap[i]) || heightmap[i] < minHeight) heightmap[i] = minHeight;
-      }
-    }
-  }
-  processBatch();
-} 
+// Helper to clamp values to [0, 1]
+function clamp01(v) { return Math.max(0, Math.min(1, v)); } 
