@@ -108,17 +108,27 @@ const SettingsPanel = ({ params, onParamChange, onReset }) => {
       </div>
 
       <div style={{ padding: '0 8px 32px 8px' }}>
+        <ParameterControl
+          label="Debug Map View"
+          type="select"
+          options={[
+            { label: 'Height', value: 'height' },
+            { label: 'Slope', value: 'slope' },
+            { label: 'Curvature', value: 'curvature' },
+            { label: 'Flow', value: 'flow' },
+          ]}
+          value={params.debugMapView || 'height'}
+          onChange={v => handleParamChange('debugMapView', v)}
+          description="Visualize different terrain maps for debugging."
+        />
         <CollapsibleSection title="Terrain Shape">
           <ParameterControl label="Size" type="range" min="2" max="100" step="1" value={params.size} onChange={v => {
             handleParamChange('size', +v);
             handleParamChange('width', +v);
             handleParamChange('height', +v);
           }} description="Controls both width and height of the terrain." />
-          <ParameterControl label="Detail" type="range" min="32" max="256" step="1" value={params.detail} onChange={v => {
-            handleParamChange('detail', +v);
-            handleParamChange('widthSegments', +v);
-            handleParamChange('heightSegments', +v);
-          }} description="Controls mesh resolution (segments)." />
+          <ParameterControl label="Mesh Resolution" type="range" min="32" max="4096" step="32" value={params.meshResolution || 512} onChange={v => handleParamChange('meshResolution', +v)} description="Controls mesh grid resolution for preview/export (higher = slower)." />
+          <ParameterControl label="Use Export Resolution" type="checkbox" value={params.useExportResolution || false} onChange={v => handleParamChange('useExportResolution', v)} description="Toggle to preview at full export resolution (4096²)." />
         </CollapsibleSection>
         <CollapsibleSection title="Elevation">
           <ParameterControl label="Height Range" type="range" min="0" max="5" step="0.1" value={params.amplitude} onChange={v => handleParamChange('amplitude', +v)} description="Maximum elevation difference." />

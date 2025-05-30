@@ -4,7 +4,7 @@ const CAMERA_FOV = 50;
 const GRID_HELPER_ARGS = [20, 20, '#444', '#222'];
 const AXES_HELPER_ARGS = [5];
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useEffect } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import SettingsPanel from './components/SettingsPanel';
@@ -16,12 +16,13 @@ import Water from './components/Water';
 import { generateScatterMask, generatePoissonScatterPoints } from './services/ScatterService';
 import BillboardTree, { InstancedBillboardTrees } from './components/BillboardTree';
 import InstancedGrassClumps from './components/InstancedGrassClumps';
+import * as THREE from 'three';
+import MapPreview2D from './components/MapPreview2D';
 
 // Default parameters
 const defaultParams = {
-  // Unified terrain parameters
-  size: 10, // unified width/height
-  detail: 250, // unified widthSegments/heightSegments
+  size: 10,
+  meshResolution: 512,
   
   // Multi-layered noise parameters
   amplitude: 1.0, // Height Range
@@ -159,8 +160,7 @@ function limitPoints(points, maxPoints) {
 // Helper to coerce numeric params to numbers
 function coerceNumericParams(params) {
   const numericKeys = [
-    'size', 'detail',
-    'width', 'height', 'widthSegments', 'heightSegments',
+    'size', 'meshResolution',
     'amplitude', 'octaves', 'lacunarity', 'gain',
     'ridgedOffset', 'warpStrength', 'warpFrequency', 'warpIterations',
     'waterLevel', 'erosionIterations', 'erosionFactor', 'erosionRadius',
@@ -191,20 +191,17 @@ function coerceNumericParams(params) {
 
 function App() {
   const [rawParams, setParams] = usePersistentState('terrainParams', defaultParams);
-  // Sync unified fields
-  React.useEffect(() => {
-    if (rawParams.size !== rawParams.width || rawParams.size !== rawParams.height) {
-      setParams(prev => ({ ...prev, width: prev.size, height: prev.size }));
-    }
-    if (rawParams.detail !== rawParams.widthSegments || rawParams.detail !== rawParams.heightSegments) {
-      setParams(prev => ({ ...prev, widthSegments: prev.detail, heightSegments: prev.detail }));
-    }
-  }, [rawParams.size, rawParams.detail]);
   const params = coerceNumericParams(rawParams);
 
   const noise2D = useMemo(() => createImprovedNoise2D(params.seed), [params.seed]);
   const erosionKernel = useMemo(() => createErosionKernel(params.erosionRadius), [params.erosionRadius]);
-  const terrainGeometry = useMemo(() => generateTerrain({ ...params, frequency: 0.15 }, noise2D, erosionKernel), [params, noise2D, erosionKernel]);
+
+  // LOD/preview logic
+  const previewResolution = 512;
+  const useExportRes = params.useExportResolution;
+  const effectiveResolution = useExportRes ? (params.meshResolution || 4096) : (params.meshResolution || previewResolution);
+
+  const { geometry, slopeMap, curvatureMap, flowMap } = useMemo(() => generateTerrain({ ...params, frequency: 0.15, meshResolution: effectiveResolution }, noise2D, erosionKernel), [params, noise2D, erosionKernel, effectiveResolution]);
 
   const [terrainMaterial, setTerrainMaterial] = React.useState(null);
   React.useEffect(() => {
@@ -259,24 +256,23 @@ function App() {
 
   const waterPlane = useMemo(() => {
     if (!params.enableWater) return null;
-    return createWaterPlane(Math.max(params.width, params.height), {
+    return createWaterPlane(Math.max(params.size, params.size), {
       waterLevel: params.waterLevel,
       waterColor: '#00ffff',
       useLOD: false
     });
   }, [
     params.enableWater,
-    params.width,
-    params.height,
+    params.size,
     params.waterLevel
   ]);
 
   // Multi-layer scatter logic
   const scatterLayerData = useMemo(() => {
-    if (!terrainGeometry) return [];
-    const pos = terrainGeometry.attributes.position;
-    const width = params.widthSegments + 1;
-    const height = params.heightSegments + 1;
+    if (!geometry) return [];
+    const pos = geometry.attributes.position;
+    const width = params.meshResolution + 1;
+    const height = params.meshResolution + 1;
     const heightmap = new Float32Array(width * height);
     let minH = Infinity, maxH = -Infinity;
     for (let i = 0; i < pos.count; i++) {
@@ -302,12 +298,12 @@ function App() {
           pointRadius: layer.pointRadius,
           maxSlopeDeg: layer.maxSlopeDeg,
           heightmap,
-          terrainWidth: params.width,
-          terrainHeight: params.height
+          terrainWidth: params.size,
+          terrainHeight: params.size
         });
         points.forEach(pt => {
-          const x = (pt.x / (width - 1) - 0.5) * params.width;
-          const y = (pt.y / (height - 1) - 0.5) * params.height;
+          const x = (pt.x / (width - 1) - 0.5) * params.size;
+          const y = (pt.y / (height - 1) - 0.5) * params.size;
           const idx = pt.y * width + pt.x;
           const z = pos.getZ(idx);
           if (!allTypePoints[layer.objectType]) allTypePoints[layer.objectType] = [];
@@ -330,8 +326,8 @@ function App() {
         pointRadius: layer.pointRadius,
         maxSlopeDeg: layer.maxSlopeDeg,
         heightmap,
-        terrainWidth: params.width,
-        terrainHeight: params.height
+        terrainWidth: params.size,
+        terrainHeight: params.size
       });
       points = limitPoints(points, layer.maxPoints || 2000);
       // Filter out points under water if water is enabled
@@ -361,8 +357,8 @@ function App() {
           grid.get(key).push(other);
         }
         points = points.filter(pt => {
-          const x = (pt.x / (width - 1) - 0.5) * params.width;
-          const y = (pt.y / (height - 1) - 0.5) * params.height;
+          const x = (pt.x / (width - 1) - 0.5) * params.size;
+          const y = (pt.y / (height - 1) - 0.5) * params.size;
           const cx = Math.floor(x / gridSize);
           const cy = Math.floor(y / gridSize);
           // Check this cell and 8 neighbors
@@ -386,7 +382,7 @@ function App() {
       }
       return { layer, points, width, height, mask, heightmap };
     });
-  }, [params, terrainGeometry]);
+  }, [params, geometry]);
 
   const handleParamChange = (key, value) => {
     setParams(prev => ({ ...prev, [key]: value }));
@@ -403,14 +399,35 @@ function App() {
       ...presetParams,
       // Preserve these values from current state
       size: prev.size,
-      detail: prev.detail,
-      width: prev.size,
-      height: prev.size,
-      widthSegments: prev.detail,
-      heightSegments: prev.detail,
+      meshResolution: prev.meshResolution,
       seed: prev.seed
     }));
   };
+
+  // Prepare map preview data
+  let previewMap = null, previewLabel = '', previewWidth = 0, previewHeight = 0;
+  if (geometry) {
+    previewWidth = params.meshResolution + 1;
+    previewHeight = params.meshResolution + 1;
+    if (params.debugMapView === 'slope') {
+      previewMap = slopeMap;
+      previewLabel = 'Slope Map';
+    } else if (params.debugMapView === 'curvature') {
+      previewMap = curvatureMap;
+      previewLabel = 'Curvature Map';
+    } else if (params.debugMapView === 'flow') {
+      previewMap = flowMap;
+      previewLabel = 'Flow Accumulation';
+    } else {
+      // Heightmap
+      const pos = geometry.attributes.position.array;
+      previewMap = new Float32Array(previewWidth * previewHeight);
+      for (let i = 0; i < previewMap.length; i++) {
+        previewMap[i] = pos[i * 3 + 2];
+      }
+      previewLabel = 'Heightmap';
+    }
+  }
 
   return (
     <div style={{ display: 'flex', height: '100vh', width: '100vw', backgroundColor: '#1e1e1e', color: '#ffffff' }}>
@@ -427,8 +444,9 @@ function App() {
           {terrainMaterial && (
             <mesh
               key={terrainMaterial.uuid}
-              geometry={terrainGeometry}
+              geometry={geometry}
               material={terrainMaterial}
+              vertexColors={true}
               rotation={[-Math.PI / 2, 0, 0]}
             />
           )}
@@ -440,12 +458,12 @@ function App() {
               return points.map((pt, i) => {
                 const rand = ((i * 9301 + layer.seed * 49297) % 233280) / 233280;
                 const rand2 = ((i * 12345 + layer.seed * 67891) % 233280) / 233280;
-                const jitterX = (rand - 0.5) * (1 / (width - 1)) * params.width * layer.jitter;
-                const jitterY = (rand2 - 0.5) * (1 / (height - 1)) * params.height * layer.jitter;
-                const x = (pt.x / (width - 1) - 0.5) * params.width + jitterX;
-                const y = (pt.y / (height - 1) - 0.5) * params.height + jitterY;
+                const jitterX = (rand - 0.5) * (1 / (width - 1)) * params.size * layer.jitter;
+                const jitterY = (rand2 - 0.5) * (1 / (height - 1)) * params.size * layer.jitter;
+                const x = (pt.x / (width - 1) - 0.5) * params.size + jitterX;
+                const y = (pt.y / (height - 1) - 0.5) * params.size + jitterY;
                 const idx = pt.y * width + pt.x;
-                const z = terrainGeometry.attributes.position.getZ(idx);
+                const z = geometry.attributes.position.getZ(idx);
                 return (
                   <mesh key={`mask-dot-${layerIdx}-${i}`} position={[x, z, y]}>
                     <sphereGeometry args={[0.07, 8, 8]} />
@@ -461,7 +479,7 @@ function App() {
                 <InstancedBillboardTrees
                   key={`instanced-billboard-trees-${layerIdx}`}
                   points={points}
-                  getZ={(x, y) => terrainGeometry.attributes.position.getZ(y * width + x)}
+                  getZ={(x, y) => geometry.attributes.position.getZ(y * width + x)}
                   width={width}
                   height={height}
                   layer={layer}
@@ -476,7 +494,7 @@ function App() {
                 <InstancedGrassClumps
                   key={`instanced-grass-clumps-${layerIdx}`}
                   points={points}
-                  getZ={(x, y) => terrainGeometry.attributes.position.getZ(y * width + x)}
+                  getZ={(x, y) => geometry.attributes.position.getZ(y * width + x)}
                   width={width}
                   height={height}
                   layer={layer}
@@ -490,12 +508,12 @@ function App() {
             return points.map((pt, i) => {
               const rand = ((i * 9301 + layer.seed * 49297) % 233280) / 233280;
               const rand2 = ((i * 12345 + layer.seed * 67891) % 233280) / 233280;
-              const jitterX = (rand - 0.5) * (1 / (width - 1)) * params.width * layer.jitter;
-              const jitterY = (rand2 - 0.5) * (1 / (height - 1)) * params.height * layer.jitter;
-              const x = (pt.x / (width - 1) - 0.5) * params.width + jitterX;
-              const y = (pt.y / (height - 1) - 0.5) * params.height + jitterY;
+              const jitterX = (rand - 0.5) * (1 / (width - 1)) * params.size * layer.jitter;
+              const jitterY = (rand2 - 0.5) * (1 / (height - 1)) * params.size * layer.jitter;
+              const x = (pt.x / (width - 1) - 0.5) * params.size + jitterX;
+              const y = (pt.y / (height - 1) - 0.5) * params.size + jitterY;
               const idx = pt.y * width + pt.x;
-              const z = terrainGeometry.attributes.position.getZ(idx);
+              const z = geometry.attributes.position.getZ(idx);
               const rotY = rand * Math.PI * 2;
               const scale = layer.scale * (0.8 + rand * 0.6);
               return (
@@ -516,6 +534,12 @@ function App() {
           <axesHelper args={AXES_HELPER_ARGS} />
           <OrbitControls enableZoom enableRotate enablePan />
         </Canvas>
+        {/* 2D Map Preview Overlay */}
+        {previewMap && previewWidth && previewHeight && (
+          <div style={{ position: 'absolute', right: 24, bottom: 24, zIndex: 30 }}>
+            <MapPreview2D map={previewMap} width={previewWidth} height={previewHeight} label={previewLabel} />
+          </div>
+        )}
       </div>
     </div>
   );

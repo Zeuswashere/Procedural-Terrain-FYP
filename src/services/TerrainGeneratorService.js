@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { createNoise2D } from 'simplex-noise';
+import { Noise } from 'noisejs';
 import Alea from 'alea';
+import WorleyNoise from 'worley-noise';
 
 export const createImprovedNoise2D = (seed) => {
   const prng = Alea(seed);
-  const noise2D = createNoise2D(prng);
   
   return (x, y, frequency = 1.0) => {
     const scaledFreq = Math.pow(frequency, 0.85);
-    return noise2D(x * scaledFreq, y * scaledFreq);
+    return prng();
   };
 };
 
@@ -30,186 +30,193 @@ export const createErosionKernel = (radius) => {
 };
 
 export const generateTerrain = (params, noise2D, erosionKernel) => {
+  const meshResolution = params.meshResolution || 512;
   const geometry = new THREE.PlaneGeometry(
     params.width,
     params.height,
-    params.widthSegments,
-    params.heightSegments
+    meshResolution,
+    meshResolution
   );
-
   const positionAttr = geometry.attributes.position;
   const positions = positionAttr.array;
-  const width = params.widthSegments + 1;
-  const height = params.heightSegments + 1;
+  const width = meshResolution + 1;
+  const height = meshResolution + 1;
 
-  // Pre-calculate common values
-  const windDirection = Math.PI / 4;
+  // --- Improved Multi-Noise Heightmap Routine ---
+  const prng = Alea(params.seed);
+  const noise = new Noise(prng());
+  // Use noisejs for proper 2D Perlin and Simplex
+  function simplex2(x, y) { return noise.simplex2(x, y); }
+  function perlin2(x, y) { return noise.perlin2(x, y); }
+  // Worley noise instance, more points for more natural look
+  const worley = new WorleyNoise({ numPoints: 32, seed: Math.floor(params.seed), dim: 2 });
+
+  const windDirection = params.windDirection || Math.PI / 4;
   const dirX = Math.cos(windDirection);
   const dirY = Math.sin(windDirection);
-  const integerOctaves = Math.floor(params.octaves);
-  const fractionalPart = params.octaves - integerOctaves;
+  const octaves = params.octaves || 6;
+  const ridgedOffset = params.ridgedOffset || 0.5;
+  const gain = params.gain || 0.5;
+  const lacunarity = params.lacunarity || 2.0;
+  const amplitude = params.amplitude || 1.0;
+  const domainWarpStrength = params.domainWarpStrength || 0.35; // more natural default
+  const domainWarpFreq = params.domainWarpFreq || 0.08; // more natural default
 
-  // Generate base noise with enhanced multi-scale approach
-  for(let i = 0; i < positionAttr.count; i++) {
-    const x = positionAttr.getX(i);
-    const y = positionAttr.getY(i);
-    
-    let noiseValue = 0;
-    let amplitudeSum = 0;
-    let currentAmplitude = 1;
-    let currentFrequency = params.frequency;
-
-    // Project coordinates along wind direction for primary mountain ranges
-    const projectedDist = x * dirX + y * dirY;
-    
-    // Enhanced mountain range formation
-    let mountainPattern = Math.sin(projectedDist * currentFrequency * 2) * 0.5;
-    // Add asymmetry to create steeper mountain faces
-    mountainPattern = mountainPattern > 0 
-      ? Math.pow(mountainPattern, 1.5) 
-      : Math.pow(Math.abs(mountainPattern), 0.7) * -1;
-    
-    // Add varying heights and secondary features
-    for(let o = 0; o < integerOctaves; o++) {
-      let nx = x * currentFrequency;
-      let ny = y * currentFrequency;
-
-      // Add perpendicular variation for mountain crests
-      const perpDist = -x * dirY + y * dirX;
-      const crestVariation = Math.sin(perpDist * currentFrequency * 0.5) * 0.3;
-
-      // Enhanced domain warping for more natural terrain
-      if (params.useDomainWarp && o > 0) {
-        if (params.warpType === 'fractal') {
-          let warpX = 0, warpY = 0;
-          let amp = 1, freq = params.warpFrequency * currentFrequency;
-          
-          for (let i = 0; i < params.warpIterations; i++) {
-            warpX += noise2D(nx * freq, ny * freq) * amp;
-            warpY += noise2D(nx * freq + 100, ny * freq + 100) * amp;
-            amp *= 0.5;
-            freq *= 2;
-          }
-          // Align warping with wind direction for more natural mountain formation
-          const alignedWarp = (warpX * dirX + warpY * dirY) * 1.5;
-          nx += alignedWarp * params.warpStrength * currentFrequency;
-          ny += alignedWarp * params.warpStrength * currentFrequency;
-        } else {
-          const warpStrength = params.warpStrength * currentFrequency;
-          nx += noise2D(nx, ny) * warpStrength * dirX;
-          ny += noise2D(nx + 100, ny + 100) * warpStrength * dirY;
-        }
+  // Precompute heightmap
+  const heightmap = new Float32Array(width * height);
+  for (let iy = 0; iy < height; iy++) {
+    for (let ix = 0; ix < width; ix++) {
+      // Map grid to world coordinates
+      const x = (ix / (width - 1) - 0.5) * params.width;
+      const y = (iy / (height - 1) - 0.5) * params.height;
+      let h = 0;
+      let amp = 1;
+      let freq = params.frequency || 0.15;
+      for (let o = 0; o < octaves; o++) {
+        // Domain warp: warp coordinates by lower-freq noise, aligned to windDirection
+        const warpFreq = domainWarpFreq * Math.pow(lacunarity, o);
+        const warpAmp = domainWarpStrength * amp;
+        const warpX = simplex2(x * warpFreq, y * warpFreq) * warpAmp * dirX;
+        const warpY = simplex2(x * warpFreq + 100, y * warpFreq + 100) * warpAmp * dirY;
+        const wx = x + warpX;
+        const wy = y + warpY;
+        // Sample noises
+        let vSimplex = simplex2(wx * freq, wy * freq);
+        let vPerlin = perlin2(wx * freq, wy * freq);
+        // Worley: use normalized coordinates in [0,1]
+        let vWorley = worley.getEuclidean({ x: (wx / params.width + 0.5), y: (wy / params.height + 0.5) }, 1);
+        vWorley = 1.0 - 2.0 * vWorley;
+        // Ridge transform
+        vSimplex = ridgedOffset - Math.abs(vSimplex); vSimplex *= vSimplex;
+        vPerlin = ridgedOffset - Math.abs(vPerlin); vPerlin *= vPerlin;
+        vWorley = ridgedOffset - Math.abs(vWorley); vWorley *= vWorley;
+        // Combine
+        let v = (vSimplex + vPerlin + vWorley) / 3;
+        // Micro-detail
+        const micro = simplex2(wx * freq * 4, wy * freq * 4) * 0.1;
+        v += micro;
+        h += v * amp;
+        amp *= gain;
+        freq *= lacunarity;
       }
-
-      let sample = noise2D(nx, ny, currentFrequency);
-      
-      // Enhanced mountain characteristics
-      sample = (sample + crestVariation) * (1 + Math.abs(mountainPattern));
-      
-      if (params.ridged) {
-        sample = params.ridgedOffset - Math.abs(sample);
-        sample *= sample;
-      }
-
-      // Add micro-terrain features
-      if (o > 2) {
-        const microScale = currentFrequency * 4;
-        const microNoise = noise2D(nx * microScale, ny * microScale) * 0.1;
-        sample += microNoise;
-      }
-
-      noiseValue += sample * currentAmplitude;
-      amplitudeSum += currentAmplitude;
-      currentAmplitude *= params.gain;
-      currentFrequency *= params.lacunarity;
+      heightmap[iy * width + ix] = h * amplitude;
     }
-
-    // Handle fractional octaves with enhanced mountain characteristics
-    if (fractionalPart > 0) {
-      let nx = x * currentFrequency;
-      let ny = y * currentFrequency;
-
-      // Add perpendicular variation for the fractional octave
-      const perpDist = -x * dirY + y * dirX;
-      const crestVariation = Math.sin(perpDist * currentFrequency * 0.5) * 0.3;
-
-      if (params.useDomainWarp) {
-        if (params.warpType === 'fractal') {
-          let warpX = 0, warpY = 0;
-          let amp = 1, freq = params.warpFrequency * currentFrequency;
-          
-          for (let i = 0; i < params.warpIterations; i++) {
-            warpX += noise2D(nx * freq, ny * freq) * amp;
-            warpY += noise2D(nx * freq + 100, ny * freq + 100) * amp;
-            amp *= 0.5;
-            freq *= 2;
-          }
-          const alignedWarp = (warpX * dirX + warpY * dirY) * 1.5;
-          nx += alignedWarp * params.warpStrength * currentFrequency;
-          ny += alignedWarp * params.warpStrength * currentFrequency;
-        } else {
-          const warpStrength = params.warpStrength * currentFrequency;
-          nx += noise2D(nx, ny) * warpStrength * dirX;
-          ny += noise2D(nx + 100, ny + 100) * warpStrength * dirY;
-        }
-      }
-
-      let sample = noise2D(nx, ny, currentFrequency);
-      
-      // Apply same mountain characteristics to fractional octave
-      sample = (sample + crestVariation) * (1 + Math.abs(mountainPattern));
-      
-      if (params.ridged) {
-        sample = params.ridgedOffset - Math.abs(sample);
-        sample *= sample;
-      }
-
-      // Add micro-terrain features to fractional octave
-      const microScale = currentFrequency * 4;
-      const microNoise = noise2D(nx * microScale, ny * microScale) * 0.1;
-      sample += microNoise;
-
-      noiseValue += sample * currentAmplitude * fractionalPart;
-      amplitudeSum += currentAmplitude * fractionalPart;
-    }
-
-    // Apply final height adjustment with enhanced mountain characteristics
-    const finalHeight = (noiseValue / amplitudeSum * params.amplitude);
-    positions[i * 3 + 2] = finalHeight;
+  }
+  // Write to geometry
+  for (let i = 0; i < positionAttr.count; i++) {
+    const ix = i % width;
+    const iy = Math.floor(i / width);
+    positions[i * 3 + 2] = heightmap[iy * width + ix];
   }
 
-  // After the main height generation loop, blend edge vertices to 0 height for a margin of 1 grid cell.
+  // --- Step 1: Slope Map ---
+  const slopeMap = new Float32Array(width * height);
+  const dx = params.width / (width - 1);
+  const dy = params.height / (height - 1);
+  for (let iy = 1; iy < height - 1; iy++) {
+    for (let ix = 1; ix < width - 1; ix++) {
+      const idx = iy * width + ix;
+      const dzdx = (heightmap[iy * width + (ix + 1)] - heightmap[iy * width + (ix - 1)]) / (2 * dx);
+      const dzdy = (heightmap[(iy + 1) * width + ix] - heightmap[(iy - 1) * width + ix]) / (2 * dy);
+      slopeMap[idx] = Math.sqrt(dzdx * dzdx + dzdy * dzdy);
+    }
+  }
+  // Edge cells: copy nearest valid value
+  for (let ix = 0; ix < width; ix++) {
+    slopeMap[ix] = slopeMap[width + ix]; // top row
+    slopeMap[(height - 1) * width + ix] = slopeMap[(height - 2) * width + ix]; // bottom row
+  }
+  for (let iy = 0; iy < height; iy++) {
+    slopeMap[iy * width] = slopeMap[iy * width + 1]; // left col
+    slopeMap[iy * width + (width - 1)] = slopeMap[iy * width + (width - 2)]; // right col
+  }
+
+  // --- Step 2: Curvature Map ---
+  const curvatureMap = new Float32Array(width * height);
+  for (let iy = 1; iy < height - 1; iy++) {
+    for (let ix = 1; ix < width - 1; ix++) {
+      const idx = iy * width + ix;
+      const zc = heightmap[idx];
+      const zx1 = heightmap[iy * width + (ix + 1)];
+      const zx0 = heightmap[iy * width + (ix - 1)];
+      const zy1 = heightmap[(iy + 1) * width + ix];
+      const zy0 = heightmap[(iy - 1) * width + ix];
+      // Discrete Laplacian (second derivative)
+      curvatureMap[idx] = (zx1 + zx0 + zy1 + zy0 - 4 * zc) / (dx * dx);
+    }
+  }
+  // Edge cells: copy nearest valid value
+  for (let ix = 0; ix < width; ix++) {
+    curvatureMap[ix] = curvatureMap[width + ix]; // top row
+    curvatureMap[(height - 1) * width + ix] = curvatureMap[(height - 2) * width + ix]; // bottom row
+  }
+  for (let iy = 0; iy < height; iy++) {
+    curvatureMap[iy * width] = curvatureMap[iy * width + 1]; // left col
+    curvatureMap[iy * width + (width - 1)] = curvatureMap[iy * width + (width - 2)]; // right col
+  }
+
+  // --- Step 3: Flow Accumulation Map ---
+  const flowMap = new Float32Array(width * height);
+  // Initialize each cell with 1 (itself)
+  for (let i = 0; i < flowMap.length; i++) flowMap[i] = 1;
+  // Precompute downslope neighbor for each cell
+  const downslope = new Int32Array(width * height);
+  for (let iy = 0; iy < height; iy++) {
+    for (let ix = 0; ix < width; ix++) {
+      const idx = iy * width + ix;
+      let minZ = heightmap[idx];
+      let minIdx = idx;
+      // 8-connected neighbors
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = ix + dx;
+          const ny = iy + dy;
+          if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+          const nIdx = ny * width + nx;
+          if (heightmap[nIdx] < minZ) {
+            minZ = heightmap[nIdx];
+            minIdx = nIdx;
+          }
+        }
+      }
+      downslope[idx] = minIdx;
+    }
+  }
+  // Topological sort: process from lowest to highest
+  const indices = Array.from({length: width * height}, (_, i) => i);
+  indices.sort((a, b) => heightmap[a] - heightmap[b]);
+  for (let i = 0; i < indices.length; i++) {
+    const idx = indices[i];
+    const ds = downslope[idx];
+    if (ds !== idx) flowMap[ds] += flowMap[idx];
+  }
+
+  // Edge blend (as before)
   for (let i = 0; i < positionAttr.count; i++) {
     const x = positionAttr.getX(i);
     const y = positionAttr.getY(i);
-    const gridX = Math.round((x + params.width / 2) / (params.width / params.widthSegments));
-    const gridY = Math.round((y + params.height / 2) / (params.height / params.heightSegments));
-    const width = params.widthSegments + 1;
-    const height = params.heightSegments + 1;
+    const gridX = Math.round((x + params.width / 2) / (params.width / meshResolution));
+    const gridY = Math.round((y + params.height / 2) / (params.height / meshResolution));
     const margin = 1;
     const edgeDist = Math.min(gridX, gridY, width - 1 - gridX, height - 1 - gridY);
     if (edgeDist < margin) {
-      // Blend to 0 using smoothstep
       const t = edgeDist / margin;
       const orig = positions[i * 3 + 2];
       positions[i * 3 + 2] = orig * t;
     }
   }
-
-  // Apply erosion if enabled
+  // Erosion and smoothing (as before)
   if (params.applyErosion) {
     applyErosion(positions, width, height, params, erosionKernel);
   }
-
-  // Apply smoothing if enabled
   if (params.applySmoothing) {
     applySmoothing(positions, width, height, params);
   }
-
   positionAttr.needsUpdate = true;
   geometry.computeVertexNormals();
-  
-  return geometry;
+  // Return geometry, slopeMap, curvatureMap, and flowMap for further use
+  return { geometry, slopeMap, curvatureMap, flowMap };
 };
 
 const applyErosion = (positions, width, height, params, erosionKernel) => {
