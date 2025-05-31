@@ -2,6 +2,7 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import ParameterControl from './ParameterControl';
 import { FaMountain, FaSlidersH, FaWater, FaLeaf, FaLayerGroup, FaEraser, FaMagic, FaPalette } from 'react-icons/fa';
+import ScatterLayerCard from './ScatterLayerCard';
 
 // eslint-disable-next-line no-unused-vars
 const SettingsPanel = React.memo(({ params, onParamChange, onReset }) => {
@@ -61,6 +62,13 @@ const SettingsPanel = React.memo(({ params, onParamChange, onReset }) => {
         </div>
       </div>
     );
+  };
+
+  // Helper to update a scatter layer property
+  const updateScatterLayer = (layers, idx, changes) => {
+    const newLayers = layers.slice();
+    newLayers[idx] = { ...newLayers[idx], ...changes };
+    return newLayers;
   };
 
   return (
@@ -194,156 +202,15 @@ const SettingsPanel = React.memo(({ params, onParamChange, onReset }) => {
           {(() => {
             const scatterLayers = Array.isArray(params.scatterLayers) ? params.scatterLayers : [];
             return scatterLayers.map((layer, idx) => (
-              <div key={layer.id} style={{
-                border: '1px solid #444',
-                borderRadius: '6px',
-                marginBottom: '12px',
-                padding: '10px',
-                background: layer.enabled ? '#232323' : '#181818',
-                opacity: layer.enabled ? 1 : 0.5
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', marginBottom: 6 }}>
-                  <input
-                    type="checkbox"
-                    checked={layer.enabled}
-                    onChange={e => {
-                      const newLayers = params.scatterLayers.slice();
-                      newLayers[idx] = { ...layer, enabled: e.target.checked };
-                      handleParamChange('scatterLayers', newLayers);
-                    }}
-                    style={{ marginRight: 8 }}
-                  />
-                  <input
-                    type="text"
-                    value={layer.label}
-                    onChange={e => {
-                      const newLayers = params.scatterLayers.slice();
-                      newLayers[idx] = { ...layer, label: e.target.value };
-                      handleParamChange('scatterLayers', newLayers);
-                    }}
-                    style={{ width: 80, marginRight: 8, background: 'transparent', color: '#fff', border: '1px solid #555', borderRadius: 3, padding: '2px 4px' }}
-                  />
-                  <select
-                    value={layer.objectType}
-                    onChange={e => {
-                      const newLayers = params.scatterLayers.slice();
-                      newLayers[idx] = { ...layer, objectType: e.target.value };
-                      handleParamChange('scatterLayers', newLayers);
-                    }}
-                    style={{ marginRight: 8 }}
-                  >
-                    <option value="tree">Tree</option>
-                    <option value="rock">Rock</option>
-                    <option value="grass">Grass</option>
-                  </select>
-                  <select
-                    value={layer.scatterOn}
-                    onChange={e => {
-                      const newLayers = params.scatterLayers.slice();
-                      newLayers[idx] = { ...layer, scatterOn: e.target.value };
-                      handleParamChange('scatterLayers', newLayers);
-                    }}
-                    style={{ marginRight: 8 }}
-                  >
-                    <option value="all">All Terrain</option>
-                    <option value="mountain">Mountains</option>
-                    <option value="valley">Valleys</option>
-                    <option value="plain">Plains</option>
-                  </select>
-                  <button
-                    onClick={() => {
-                      const newLayers = params.scatterLayers.slice();
-                      newLayers.splice(idx, 1);
-                      handleParamChange('scatterLayers', newLayers);
-                    }}
-                    style={{ marginLeft: 'auto', color: '#f55', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 'bold', fontSize: 18 }}
-                    title="Remove layer"
-                  >
-                    ×
-                  </button>
-                </div>
-                {/* Advanced controls (expand/collapse) */}
-                <details style={{ marginTop: 4 }}>
-                  <summary style={{ color: '#aaa', cursor: 'pointer' }}>Advanced</summary>
-                  <div style={{ marginTop: 8 }}>
-                    <ParameterControl label="Density" type="range" min={0.01} max={1.0} step={0.01} value={layer.density} onChange={v => {
-                      const newLayers = params.scatterLayers.slice();
-                      newLayers[idx] = { ...layer, density: +v };
-                      handleParamChange('scatterLayers', newLayers);
-                    }} description="How densely to scatter objects." />
-                    <ParameterControl label="Point Radius" type="range" min={1} max={20} step={1} value={layer.pointRadius} onChange={v => {
-                      const newLayers = params.scatterLayers.slice();
-                      newLayers[idx] = { ...layer, pointRadius: +v };
-                      handleParamChange('scatterLayers', newLayers);
-                    }} description="Minimum grid distance between points (higher = fewer objects)." />
-                    <ParameterControl label="Scale" type="range" min={0.05} max={1.0} step={0.01} value={layer.scale} onChange={v => {
-                      const newLayers = params.scatterLayers.slice();
-                      newLayers[idx] = { ...layer, scale: +v };
-                      handleParamChange('scatterLayers', newLayers);
-                    }} description="Base scale of scattered objects." />
-                    <ParameterControl label="Jitter" type="range" min={0} max={1} step={0.01} value={layer.jitter} onChange={v => {
-                      const newLayers = params.scatterLayers.slice();
-                      newLayers[idx] = { ...layer, jitter: +v };
-                      handleParamChange('scatterLayers', newLayers);
-                    }} description="Maximum random offset for each point (breaks up grid)." />
-                    <ParameterControl label="Max Slope (degrees)" type="range" min={0} max={60} step={1} value={layer.maxSlopeDeg} onChange={v => {
-                      const newLayers = params.scatterLayers.slice();
-                      newLayers[idx] = { ...layer, maxSlopeDeg: +v };
-                      handleParamChange('scatterLayers', newLayers);
-                    }} description="Maximum allowed slope angle for scatter points (lower = avoid steep areas)." />
-                    <ParameterControl label="Mask Threshold" type="range" min={0} max={1} step={0.01} value={layer.maskThreshold} onChange={v => {
-                      const newLayers = params.scatterLayers.slice();
-                      newLayers[idx] = { ...layer, maskThreshold: +v };
-                      handleParamChange('scatterLayers', newLayers);
-                    }} description="Height threshold for scatter mask." />
-                    <ParameterControl label="Seed" type="number" min={0} max={99999} step={1} value={layer.seed} onChange={v => {
-                      const newLayers = params.scatterLayers.slice();
-                      newLayers[idx] = { ...layer, seed: +v };
-                      handleParamChange('scatterLayers', newLayers);
-                    }} description="Random seed for reproducible scatter." />
-                    <ParameterControl label="Debug" type="checkbox" value={layer.debug} onChange={v => {
-                      const newLayers = params.scatterLayers.slice();
-                      newLayers[idx] = { ...layer, debug: v };
-                      handleParamChange('scatterLayers', newLayers);
-                    }} description="Show scatter mask as red dots instead of objects." />
-                    <ParameterControl label="Max Points" type="number" min={10} max={10000} step={10} value={layer.maxPoints || 2000} onChange={v => {
-                      const newLayers = params.scatterLayers.slice();
-                      newLayers[idx] = { ...layer, maxPoints: +v };
-                      handleParamChange('scatterLayers', newLayers);
-                    }} description="Maximum number of points to scatter (prevents browser lockups)." />
-                    {/* Negative Affinity Controls */}
-                    <ParameterControl
-                      label="Negative Affinity Type"
-                      type="select"
-                      value={layer.negativeAffinityType || ''}
-                      onChange={v => {
-                        const newLayers = params.scatterLayers.slice();
-                        newLayers[idx] = { ...layer, negativeAffinityType: v };
-                        handleParamChange('scatterLayers', newLayers);
-                      }}
-                      options={params.scatterLayers
-                        .filter((l, i) => i !== idx)
-                        .map(l => ({ value: l.objectType, label: l.label || l.objectType }))
-                        .concat([{ value: '', label: 'None' }])}
-                      description="Avoid placing this layer near another type."
-                    />
-                    <ParameterControl
-                      label="Negative Affinity Radius"
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.01}
-                      value={layer.negativeAffinityRadius || 0}
-                      onChange={v => {
-                        const newLayers = params.scatterLayers.slice();
-                        newLayers[idx] = { ...layer, negativeAffinityRadius: +v };
-                        handleParamChange('scatterLayers', newLayers);
-                      }}
-                      description="How far from the other type to avoid (as a fraction of its point radius)."
-                    />
-                  </div>
-                </details>
-              </div>
+              <ScatterLayerCard
+                key={layer.id}
+                layer={layer}
+                idx={idx}
+                layers={scatterLayers}
+                onParamChange={handleParamChange}
+                updateScatterLayer={updateScatterLayer}
+                params={params}
+              />
             ));
           })()}
           <div style={{ position: 'relative', marginTop: 8 }}>
@@ -393,6 +260,86 @@ const SettingsPanel = React.memo(({ params, onParamChange, onReset }) => {
             >
               +
             </button>
+          </div>
+        </CollapsibleSection>
+        <CollapsibleSection title="Erosion">
+          <ParameterControl label="Erosion Droplets" type="number" min={1000} max={1000000} step={1000} value={params.erosionDroplets || 100000} onChange={v => handleParamChange('erosionDroplets', +v)} description="Number of droplets to simulate." />
+          <ParameterControl label="Batch Size" type="number" min={100} max={10000} step={100} value={params.erosionBatchSize || 1000} onChange={v => handleParamChange('erosionBatchSize', +v)} description="Update mesh every N droplets." />
+          <ParameterControl label="Inertia" type="range" min={0} max={1} step={0.01} value={params.erosionInertia ?? 0.05} onChange={v => handleParamChange('erosionInertia', +v)} description="Droplet inertia (0 = follows slope, 1 = keeps direction)." />
+          <ParameterControl label="Friction" type="range" min={0} max={0.2} step={0.001} value={params.erosionFriction ?? 0.02} onChange={v => handleParamChange('erosionFriction', +v)} description="Velocity loss per step." />
+          <ParameterControl label="Sediment Capacity" type="range" min={0.1} max={16} step={0.1} value={params.erosionSedimentCapacity ?? 4} onChange={v => handleParamChange('erosionSedimentCapacity', +v)} description="Sediment capacity factor." />
+          <ParameterControl label="Deposition Rate" type="range" min={0.01} max={1} step={0.01} value={params.erosionDepositionRate ?? 0.3} onChange={v => handleParamChange('erosionDepositionRate', +v)} description="How quickly sediment is deposited/eroded." />
+          <ParameterControl label="Evaporation Rate" type="range" min={0.001} max={0.2} step={0.001} value={params.erosionEvaporationRate ?? 0.01} onChange={v => handleParamChange('erosionEvaporationRate', +v)} description="Water evaporation rate per step." />
+          <ParameterControl label="Min Volume" type="range" min={0.001} max={0.2} step={0.001} value={params.erosionMinVolume ?? 0.01} onChange={v => handleParamChange('erosionMinVolume', +v)} description="Volume below which droplet disappears." />
+          <ParameterControl label="Initial Volume" type="range" min={0.1} max={5} step={0.1} value={params.erosionInitialVolume ?? 0.1} onChange={v => handleParamChange('erosionInitialVolume', +v)} description="Starting water volume of each droplet." />
+          <ParameterControl label="Initial Speed" type="range" min={0.1} max={5} step={0.1} value={params.erosionInitialSpeed ?? 1.0} onChange={v => handleParamChange('erosionInitialSpeed', +v)} description="Starting speed of each droplet." />
+          <ParameterControl label="Max Droplet Lifetime" type="number" min={1} max={100} step={1} value={params.erosionMaxDropletLifetime ?? 30} onChange={v => handleParamChange('erosionMaxDropletLifetime', +v)} description="Max steps per droplet." />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 10 }}>
+            <button
+              onClick={() => params.onStartErosion && params.onStartErosion()}
+              style={{
+                padding: '8px 18px',
+                background: 'linear-gradient(90deg, #e46e6e 60%, #6ec1e4 100%)',
+                color: '#fff',
+                border: 'none',
+                borderRadius: '7px',
+                fontWeight: 700,
+                fontSize: 15,
+                cursor: params.erosionRunning ? 'not-allowed' : 'pointer',
+                boxShadow: '0 2px 8px 0 rgba(110,193,228,0.08)',
+                transition: 'background 0.2s, box-shadow 0.2s',
+                opacity: params.erosionRunning ? 0.5 : 1
+              }}
+              disabled={params.erosionRunning}
+            >
+              Start Erosion
+            </button>
+            <button
+              onClick={() => params.onStopErosion && params.onStopErosion()}
+              style={{
+                padding: '8px 18px',
+                background: 'linear-gradient(90deg, #6ec1e4 60%, #e46e6e 100%)',
+                color: '#fff',
+                border: 'none',
+                borderRadius: '7px',
+                fontWeight: 700,
+                fontSize: 15,
+                cursor: !params.erosionRunning ? 'not-allowed' : 'pointer',
+                boxShadow: '0 2px 8px 0 rgba(110,193,228,0.08)',
+                transition: 'background 0.2s, box-shadow 0.2s',
+                opacity: !params.erosionRunning ? 0.5 : 1
+              }}
+              disabled={!params.erosionRunning}
+            >
+              Stop Erosion
+            </button>
+            {params.onResetErosion && (
+              <button
+                onClick={() => params.onResetErosion()}
+                style={{
+                  padding: '8px 18px',
+                  background: 'linear-gradient(90deg, #e46e6e 60%, #fff 100%)',
+                  color: '#23243a',
+                  border: 'none',
+                  borderRadius: '7px',
+                  fontWeight: 700,
+                  fontSize: 15,
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 8px 0 rgba(110,193,228,0.08)',
+                  transition: 'background 0.2s, box-shadow 0.2s',
+                }}
+              >
+                Reset Erosion
+              </button>
+            )}
+            {params.erosionProgress !== undefined && (
+              <div style={{ flex: 1, height: 18, background: '#23243a', borderRadius: 8, overflow: 'hidden', minWidth: 80 }}>
+                <div style={{ width: `${params.erosionProgress * 100}%`, height: '100%', background: '#e46e6e', transition: 'width 0.2s' }} />
+              </div>
+            )}
+            {params.erosionProgress !== undefined && (
+              <span style={{ color: '#e46e6e', fontWeight: 600, fontSize: 14, marginLeft: 8 }}>{Math.round(params.erosionProgress * 100)}%</span>
+            )}
           </div>
         </CollapsibleSection>
       </div>
