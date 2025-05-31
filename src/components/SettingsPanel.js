@@ -138,19 +138,6 @@ const SettingsPanel = React.memo(({ params, onParamChange, onReset }) => {
       </div>
 
       <div style={{ padding: '0 8px 32px 8px' }}>
-        <ParameterControl
-          label="Debug Map View"
-          type="select"
-          options={[
-            { label: 'Height', value: 'height' },
-            { label: 'Slope', value: 'slope' },
-            { label: 'Curvature', value: 'curvature' },
-            { label: 'Flow', value: 'flow' },
-          ]}
-          value={params.debugMapView || 'height'}
-          onChange={v => handleParamChange('debugMapView', v)}
-          description="Visualize different terrain maps for debugging."
-        />
         <CollapsibleSection title="Terrain Shape">
           <ParameterControl label="Size" type="range" min="2" max="100" step="1" value={params.size} onChange={v => {
             handleParamChange('size', +v);
@@ -169,6 +156,38 @@ const SettingsPanel = React.memo(({ params, onParamChange, onReset }) => {
         <CollapsibleSection title="Ridged Noise" defaultOpen={false}>
           <ParameterControl label="Ridged" type="checkbox" value={params.ridged} onChange={v => handleParamChange('ridged', v)} />
           <ParameterControl label="Ridged Offset" type="range" min="0" max="1" step="0.1" value={params.ridgedOffset} onChange={v => handleParamChange('ridgedOffset', +v)} />
+        </CollapsibleSection>
+        <CollapsibleSection title="Worley Noise" defaultOpen={false}>
+          <ParameterControl 
+            label="Points" 
+            type="range" 
+            min="128" 
+            max="4096" 
+            step="128" 
+            value={params.worleyPoints || 512} 
+            onChange={v => handleParamChange('worleyPoints', +v)} 
+            description="Number of points for Worley noise generation." 
+          />
+          <ParameterControl 
+            label="Weight" 
+            type="range" 
+            min="0" 
+            max="1" 
+            step="0.1" 
+            value={params.worleyWeight || 0.5} 
+            onChange={v => handleParamChange('worleyWeight', +v)} 
+            description="Weight of Worley noise in the final terrain." 
+          />
+          <ParameterControl 
+            label="Seed" 
+            type="number" 
+            min="0" 
+            max="999999" 
+            step="1" 
+            value={params.worleySeed || Math.floor(Math.random() * 1000)} 
+            onChange={v => handleParamChange('worleySeed', +v)} 
+            description="Seed for Worley noise randomization." 
+          />
         </CollapsibleSection>
         <CollapsibleSection title="Domain Warping" defaultOpen={false}>
           <ParameterControl label="Use Domain Warp" type="checkbox" value={params.useDomainWarp} onChange={v => handleParamChange('useDomainWarp', v)} />

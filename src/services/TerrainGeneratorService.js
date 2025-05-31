@@ -34,8 +34,58 @@ export const generateTerrain = (params, noise2D) => {
   // Worley noise instance, more points for more natural look
   const minPoints = 128;
   const maxPoints = 4096;
-  const numPoints = Math.max(minPoints, Math.min(maxPoints, Math.floor(meshResolution * 2)));
-  const worley = new WorleyNoise({ numPoints, seed: Math.floor(params.seed), dim: 2 });
+  const numPoints = Math.max(minPoints, Math.min(maxPoints, Math.floor(params.worleyPoints || meshResolution * 2)));
+  let worley;
+  
+  const createWorleyPoints = (count, seed) => {
+    const points = [];
+    const prng = Alea(seed);
+    for (let i = 0; i < count; i++) {
+      points.push({
+        x: prng(),
+        y: prng()
+      });
+    }
+    return points;
+  };
+
+  try {
+    // Create initial points
+    const points = createWorleyPoints(numPoints, params.worleySeed || params.seed);
+    
+    // Initialize Worley noise with points
+    worley = new WorleyNoise({
+      numPoints: points.length,
+      seed: Math.floor(params.worleySeed || params.seed),
+      dim: params.worleyDimension || 2
+    });
+
+    // Add points to the noise instance
+    points.forEach(point => worley.addPoint(point));
+
+    // Verify points were added successfully
+    if (!worley.points || worley.points.length === 0) {
+      throw new Error('Failed to initialize Worley noise points');
+    }
+  } catch (error) {
+    console.error('Failed to initialize Worley noise:', error);
+    // Create a more robust fallback implementation
+    const points = createWorleyPoints(numPoints, params.worleySeed || params.seed);
+    worley = {
+      points,
+      getEuclidean: (p) => {
+        // Simple distance calculation as fallback
+        let minDist = Infinity;
+        points.forEach(point => {
+          const dx = p.x - point.x;
+          const dy = p.y - point.y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          minDist = Math.min(minDist, dist);
+        });
+        return minDist;
+      }
+    };
+  }
 
   const windDirection = params.windDirection || Math.PI / 4;
   const dirX = Math.cos(windDirection);

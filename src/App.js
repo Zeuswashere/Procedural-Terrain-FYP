@@ -22,7 +22,7 @@ import ErosionSimulator from './services/ErosionSimulator';
 // Default parameters
 const defaultParams = {
   size: 10,
-  meshResolution: 512,
+  meshResolution: 128,
   
   // Multi-layered noise parameters
   amplitude: 1.0, // Height Range
@@ -30,6 +30,12 @@ const defaultParams = {
   lacunarity: 2.0,
   gain: 0.5,
   seed: Math.random() * 1000,
+  
+  // Worley noise parameters
+  worleyPoints: 256,
+  worleySeed: Math.random() * 1000,
+  worleyWeight: 0.5,
+  worleyDimension: 2,
   
   // Ridged noise
   ridged: false,
@@ -79,45 +85,8 @@ const defaultParams = {
   roughnessMultiplier: 1.0,
   albedoIntensity: 0.6,
 
-  // Scatter layers (initially one layer for trees and one for grass)
-  scatterLayers: [
-    {
-      id: 1,
-      enabled: true,
-      label: 'Trees',
-      objectType: 'tree',
-      scatterOn: 'all',
-      density: 0.2,
-      pointRadius: 2,
-      scale: 0.2,
-      jitter: 0.4,
-      maxSlopeDeg: 45,
-      maskThreshold: 0.5,
-      seed: 42,
-      debug: false,
-      negativeAffinityType: '',
-      negativeAffinityRadius: 0.4,
-      maxPoints: 2000
-    },
-    {
-      id: 2,
-      enabled: true,
-      label: 'Grass',
-      objectType: 'grass',
-      scatterOn: 'all',
-      density: 1.0,
-      pointRadius: 0.1,
-      scale: 0.18,
-      jitter: 0.2,
-      maxSlopeDeg: 45,
-      maskThreshold: 0.5,
-      seed: 43,
-      debug: false,
-      negativeAffinityType: '',
-      negativeAffinityRadius: 0.0,
-      maxPoints: 2000
-    }
-  ]
+  // Empty scatter layers by default
+  scatterLayers: []
 };
 
 // Placeholder components for Rock and Grass
