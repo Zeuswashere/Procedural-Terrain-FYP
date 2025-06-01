@@ -4,7 +4,7 @@ const CAMERA_FOV = 50;
 const GRID_HELPER_ARGS = [20, 20, '#444', '#222'];
 const AXES_HELPER_ARGS = [5];
 
-import React, { useMemo, useEffect, useRef, useState } from 'react';
+import React, { useState, useRef, useCallback, useMemo, useEffect } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import SettingsPanel from './components/SettingsPanel';
@@ -17,7 +17,7 @@ import { generateScatterMask, generatePoissonScatterPoints } from './services/Sc
 import BillboardTree, { InstancedBillboardTrees } from './components/BillboardTree';
 import InstancedGrassClumps from './components/InstancedGrassClumps';
 import * as THREE from 'three';
-import ErosionSimulator from './services/ErosionSimulator';
+import ErosionWorkerService from './services/ErosionWorkerService';
 
 // Default parameters
 const defaultParams = {
@@ -154,474 +154,258 @@ function coerceNumericParams(params) {
 }
 
 function App() {
+  // State for parameters
   const [rawParams, setParams] = usePersistentState('terrainParams', defaultParams);
   const params = coerceNumericParams(rawParams);
-
-  // Universal heightfield buffer and version
-  const heightfieldRef = useRef(null); // Float32Array
-  const [heightfieldVersion, setHeightfieldVersion] = useState(0); // For atomic/async updates
-  const erosionSimRef = useRef(null);
-
-  // Only terrain params (not erosion params) should trigger terrain regeneration
-  const terrainGenParams = { ...params };
-  delete terrainGenParams.erosionDroplets;
-  delete terrainGenParams.erosionBatchSize;
-  delete terrainGenParams.erosionInertia;
-  delete terrainGenParams.erosionFriction;
-  delete terrainGenParams.erosionSedimentCapacity;
-  delete terrainGenParams.erosionDepositionRate;
-  delete terrainGenParams.erosionEvaporationRate;
-  delete terrainGenParams.erosionMinVolume;
-  delete terrainGenParams.erosionInitialVolume;
-  delete terrainGenParams.erosionInitialSpeed;
-  delete terrainGenParams.erosionMaxDropletLifetime;
-  delete terrainGenParams.erosionProgress;
-  delete terrainGenParams.erosionRunning;
-  delete terrainGenParams.onStartErosion;
-  delete terrainGenParams.onStopErosion;
-
-  const noise2D = useMemo(() => createImprovedNoise2D(terrainGenParams.seed), [terrainGenParams.seed]);
-  const previewResolution = 512;
-  const useExportRes = terrainGenParams.useExportResolution;
-  const effectiveResolution = useExportRes ? (terrainGenParams.meshResolution || 4096) : (terrainGenParams.meshResolution || previewResolution);
-  const { geometry, slopeMap, curvatureMap, flowMap } = useMemo(
-    () => generateTerrain({ ...terrainGenParams, frequency: 0.15, meshResolution: effectiveResolution }, noise2D),
-    [terrainGenParams, noise2D, effectiveResolution]
-  );
-
-  // When terrain is regenerated, reset the heightfield buffer
-  useEffect(() => {
-    const pos = geometry.attributes.position.array;
-    const width = terrainGenParams.meshResolution + 1;
-    const height = terrainGenParams.meshResolution + 1;
-    const newHeightmap = new Float32Array(width * height);
-    for (let i = 0; i < width * height; i++) {
-      newHeightmap[i] = pos[i * 3 + 2];
-    }
-    heightfieldRef.current = newHeightmap;
-    setHeightfieldVersion(v => v + 1);
-    if (erosionSimRef.current) erosionSimRef.current = null;
-  }, [geometry]);
-
-  const [terrainMaterial, setTerrainMaterial] = React.useState(null);
-  React.useEffect(() => {
-    let cancelled = false;
-    let oldMaterial = terrainMaterial;
-    createTexturedTerrainMaterial({
-      heightScale: terrainGenParams.heightScale,
-      rockHeight: terrainGenParams.rockHeight,
-      moistureScale: terrainGenParams.moistureScale,
-      moistureNoiseScale: terrainGenParams.moistureNoiseScale,
-      terrainBlendSharpness: terrainGenParams.terrainBlendSharpness,
-      textureResolution: terrainGenParams.textureResolution || 1.0,
-      gravelIntensity: terrainGenParams.gravelIntensity || 0.5,
-      gravelScale: terrainGenParams.gravelScale || 12.0,
-      sedimentCurvatureIntensity: terrainGenParams.sedimentCurvatureIntensity || 0.5,
-      // For future UI-driven texture selection:
-      albedoMapUrl: terrainGenParams.albedoMapUrl,
-      normalMapUrl: terrainGenParams.normalMapUrl,
-      roughnessMapUrl: terrainGenParams.roughnessMapUrl,
-      displacementMapUrl: terrainGenParams.displacementMapUrl,
-      // Texture adjustment params:
-      textureScale: terrainGenParams.textureScale || 1.0,
-      normalMapStrength: terrainGenParams.normalMapStrength || 1.0,
-      displacementScale: terrainGenParams.displacementScale,
-      roughnessMultiplier: terrainGenParams.roughnessMultiplier || 1.0,
-      albedoIntensity: terrainGenParams.albedoIntensity || 0.6
-    }).then(mat => {
-      if (!cancelled) setTerrainMaterial(mat);
-      if (oldMaterial && oldMaterial !== mat) oldMaterial.dispose();
-    });
-    return () => { cancelled = true; };
-  }, [
-    terrainGenParams.heightScale,
-    terrainGenParams.rockHeight,
-    terrainGenParams.moistureScale,
-    terrainGenParams.moistureNoiseScale,
-    terrainGenParams.terrainBlendSharpness,
-    terrainGenParams.textureResolution,
-    terrainGenParams.gravelIntensity,
-    terrainGenParams.gravelScale,
-    terrainGenParams.sedimentCurvatureIntensity,
-    terrainGenParams.albedoMapUrl,
-    terrainGenParams.normalMapUrl,
-    terrainGenParams.roughnessMapUrl,
-    terrainGenParams.displacementMapUrl,
-    terrainGenParams.textureScale,
-    terrainGenParams.normalMapStrength,
-    terrainGenParams.displacementScale,
-    terrainGenParams.roughnessMultiplier,
-    terrainGenParams.albedoIntensity
-  ]);
-
-  const waterPlane = useMemo(() => {
-    if (!terrainGenParams.enableWater) return null;
-    return createWaterPlane(Math.max(terrainGenParams.size, terrainGenParams.size), {
-      waterLevel: terrainGenParams.waterLevel,
-      waterColor: '#00ffff',
-      useLOD: false
-    });
-  }, [
-    terrainGenParams.enableWater,
-    terrainGenParams.size,
-    terrainGenParams.waterLevel
-  ]);
-
-  // Multi-layer scatter logic
-  const scatterLayerData = useMemo(() => {
-    if (!geometry) return [];
-    const pos = geometry.attributes.position;
-    const width = terrainGenParams.meshResolution + 1;
-    const height = terrainGenParams.meshResolution + 1;
-    const heightmap = new Float32Array(width * height);
+  // Ref for the 2D heightmap canvas
+  const canvasRef = useRef(null);
+  // Erosion state and refs
+  const [erosionRunning, setErosionRunning] = useState(false);
+  const [erosionProgress, setErosionProgress] = useState(undefined);
+  const erosionWorkerRef = useRef(null);
+  const heightMapRef = useRef({ hm: null, width: 0, height: 0, minH: 0, maxH: 0, original: null });
+  // Handler to generate and render a 2D heightmap
+  const handleGenerateHeightmap = useCallback(() => {
+    const noise2D = createImprovedNoise2D(params.seed);
+    const previewResolution = 512;
+    const resolution = params.useExportResolution ? params.meshResolution : previewResolution;
+    const { geometry } = generateTerrain({ ...params, frequency: 0.15, meshResolution: resolution }, noise2D);
+    const positions = geometry.attributes.position.array;
+    const width = resolution + 1;
+    const height = resolution + 1;
+    // Build heightmap array and find min/max
     let minH = Infinity, maxH = -Infinity;
-    for (let i = 0; i < pos.count; i++) {
-      const h = pos.getZ(i);
+    const hm = new Float32Array(width * height);
+    for (let i = 0; i < width * height; i++) {
+      const h = positions[i * 3 + 2];
+      hm[i] = h;
       if (h < minH) minH = h;
       if (h > maxH) maxH = h;
     }
-    for (let i = 0; i < pos.count; i++) {
-      heightmap[i] = (pos.getZ(i) - minH) / (maxH - minH || 1);
+    // Store raw heightmap and stats for erosion
+    const original = new Float32Array(hm);
+    heightMapRef.current = { hm, width, height, minH, maxH, original };
+    // Draw to canvas
+    const canvas = canvasRef.current;
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    const img = ctx.createImageData(width, height);
+    for (let i = 0; i < width * height; i++) {
+      const normalized = Math.floor(((hm[i] - minH) / (maxH - minH || 1)) * 255);
+      img.data[4 * i] = normalized;
+      img.data[4 * i + 1] = normalized;
+      img.data[4 * i + 2] = normalized;
+      img.data[4 * i + 3] = 255;
     }
-    const scatterLayers = Array.isArray(terrainGenParams.scatterLayers) ? terrainGenParams.scatterLayers : [];
-    // Gather points for all types for negative affinity
-    const allTypePoints = {};
-    scatterLayers.forEach(layer => {
-      if (layer.enabled) {
-        const mask = generateScatterMask(heightmap, width, height, {
-          maskThreshold: layer.maskThreshold,
-          scatterOn: layer.scatterOn
-        });
-        let points = generatePoissonScatterPoints(mask, width, height, {
-          density: layer.density,
-          seed: layer.seed,
-          pointRadius: layer.pointRadius,
-          maxSlopeDeg: layer.maxSlopeDeg,
-          heightmap,
-          terrainWidth: terrainGenParams.size,
-          terrainHeight: terrainGenParams.size
-        });
-        points.forEach(pt => {
-          const x = (pt.x / (width - 1) - 0.5) * terrainGenParams.size;
-          const y = (pt.y / (height - 1) - 0.5) * terrainGenParams.size;
-          const idx = pt.y * width + pt.x;
-          const z = pos.getZ(idx);
-          if (!allTypePoints[layer.objectType]) allTypePoints[layer.objectType] = [];
-          allTypePoints[layer.objectType].push({ x, y, z });
-        });
-      }
-    });
-    // Helper for spatial grid key
-    function gridKey(x, y, gridSize) {
-      return `${Math.floor(x / gridSize)},${Math.floor(y / gridSize)}`;
-    }
-    return scatterLayers.filter(l => l.enabled).map(layer => {
-      const mask = generateScatterMask(heightmap, width, height, {
-        maskThreshold: layer.maskThreshold,
-        scatterOn: layer.scatterOn
-      });
-      let points = generatePoissonScatterPoints(mask, width, height, {
-        density: layer.density,
-        seed: layer.seed,
-        pointRadius: layer.pointRadius,
-        maxSlopeDeg: layer.maxSlopeDeg,
-        heightmap,
-        terrainWidth: terrainGenParams.size,
-        terrainHeight: terrainGenParams.size
-      });
-      points = limitPoints(points, layer.maxPoints || 2000);
-      // Filter out points under water if water is enabled
-      if (terrainGenParams.enableWater) {
-        points = points.filter(pt => {
-          const idx = pt.y * width + pt.x;
-          const z = pos.getZ(idx);
-          return z >= terrainGenParams.waterLevel;
-        });
-      }
-      // Exclude points near negative affinity type (optimized with spatial grid)
-      if (
-        layer.negativeAffinityType &&
-        allTypePoints[layer.negativeAffinityType] &&
-        allTypePoints[layer.negativeAffinityType].length > 0 &&
-        layer.negativeAffinityRadius > 0
-      ) {
-        const otherLayer = scatterLayers.find(l => l.objectType === layer.negativeAffinityType);
-        const otherRadius = otherLayer ? otherLayer.pointRadius : 2;
-        const exclusionRadius = otherRadius * layer.negativeAffinityRadius;
-        // Build a spatial grid for the other type's points
-        const gridSize = exclusionRadius * 2;
-        const grid = new Map();
-        for (const other of allTypePoints[layer.negativeAffinityType]) {
-          const key = gridKey(other.x, other.y, gridSize);
-          if (!grid.has(key)) grid.set(key, []);
-          grid.get(key).push(other);
-        }
-        points = points.filter(pt => {
-          const x = (pt.x / (width - 1) - 0.5) * terrainGenParams.size;
-          const y = (pt.y / (height - 1) - 0.5) * terrainGenParams.size;
-          const cx = Math.floor(x / gridSize);
-          const cy = Math.floor(y / gridSize);
-          // Check this cell and 8 neighbors
-          for (let dx = -1; dx <= 1; dx++) {
-            for (let dy = -1; dy <= 1; dy++) {
-              const key = `${cx + dx},${cy + dy}`;
-              const others = grid.get(key);
-              if (others) {
-                for (const other of others) {
-                  const dx2 = x - other.x;
-                  const dy2 = y - other.y;
-                  if (dx2 * dx2 + dy2 * dy2 < exclusionRadius * exclusionRadius) {
-                    return false;
-                  }
-                }
-              }
-            }
-          }
-          return true;
-        });
-      }
-      return { layer, points, width, height, mask, heightmap };
-    });
-  }, [terrainGenParams, geometry]);
-
-  const handleParamChange = (key, value) => {
-    setParams(prev => ({ ...prev, [key]: value }));
-  };
-
-  const handleReset = () => {
-    setParams(defaultParams);
-  };
-
-  const handlePresetSelect = (presetParams) => {
-    setParams(prev => ({
-      ...defaultParams, // ensures all keys are present
-      ...prev,
-      ...presetParams,
-      // Preserve these values from current state
-      size: prev.size,
-      meshResolution: prev.meshResolution,
-      seed: prev.seed
-    }));
-  };
-
-  // Erosion state
-  const [erosionProgress, setErosionProgress] = useState(undefined);
-  const [erosionRunning, setErosionRunning] = useState(false);
-  const erosionDroplets = terrainGenParams.erosionDroplets || 100000;
-  const erosionBatchSize = terrainGenParams.erosionBatchSize || 1000;
+    ctx.putImageData(img, 0, 0);
+  }, [params]);
+  
+  // Erosion simulation parameters and handlers
+  const erosionDroplets = params.erosionDroplets || 100000;
+  const erosionBatchSize = params.erosionBatchSize || 1000;
   const erosionParams = {
-    inertia: terrainGenParams.erosionInertia ?? 0.05,
-    friction: terrainGenParams.erosionFriction ?? 0.02,
-    sedimentCapacityFactor: terrainGenParams.erosionSedimentCapacity ?? 4,
-    depositionRate: terrainGenParams.erosionDepositionRate ?? 0.3,
-    evaporationRate: terrainGenParams.erosionEvaporationRate ?? 0.01,
-    minVolume: terrainGenParams.erosionMinVolume ?? 0.01,
-    initialVolume: terrainGenParams.erosionInitialVolume ?? 1.0,
-    initialSpeed: terrainGenParams.erosionInitialSpeed ?? 1.0,
-    maxDropletLifetime: terrainGenParams.erosionMaxDropletLifetime ?? 30
+    inertia: params.erosionInertia ?? 0.05,
+    friction: params.erosionFriction ?? 0.02,
+    sedimentCapacityFactor: params.erosionSedimentCapacity ?? 4,
+    depositionRate: params.erosionDepositionRate ?? 0.3,
+    evaporationRate: params.erosionEvaporationRate ?? 0.01,
+    minVolume: params.erosionMinVolume ?? 0.01,
+    initialVolume: params.erosionInitialVolume ?? 1.0,
+    initialSpeed: params.erosionInitialSpeed ?? 1.0,
+    maxDropletLifetime: params.erosionMaxDropletLifetime ?? 30
   };
-
-  // Handler to stop erosion
-  const handleStopErosion = React.useCallback(() => {
-    if (erosionSimRef.current) {
-      erosionSimRef.current.pause();
-    }
-    setErosionRunning(false);
-    setHeightfieldVersion(v => v + 1); // Ensure mesh updates to latest buffer
-  }, []);
-
-  // Handler to start/resume erosion simulation (asynchronous batching)
-  const handleStartErosion = React.useCallback(() => {
-    if (!geometry) return;
+  const handleStartErosion = useCallback(() => {
+    const { width, height, original } = heightMapRef.current;
+    if (!original) return;
+    const worker = new ErosionWorkerService();
+    erosionWorkerRef.current = worker;
     setErosionRunning(true);
     setErosionProgress(0);
-    const pos = geometry.attributes.position.array;
-    const width = terrainGenParams.meshResolution + 1;
-    const height = terrainGenParams.meshResolution + 1;
-    // Always start from the current buffer
-    let heightMap = heightfieldRef.current ? new Float32Array(heightfieldRef.current) : new Float32Array(width * height);
-    if (!heightfieldRef.current) {
-      for (let i = 0; i < width * height; i++) heightMap[i] = pos[i * 3 + 2];
-      heightfieldRef.current = heightMap;
-    }
-    erosionSimRef.current = new ErosionSimulator(width, height, heightMap, erosionParams);
-    erosionSimRef.current.start(erosionDroplets, false);
-    function runBatch() {
-      if (!erosionSimRef.current || !erosionSimRef.current.dropletsActive) {
-        // Write back to buffer
-        heightfieldRef.current = new Float32Array(erosionSimRef.current.heightMap);
-        setErosionRunning(false);
-        setHeightfieldVersion(v => v + 1);
-        return;
+    worker.init(width, height, original, erosionParams, erosionDroplets).then(() => {
+      function runBatch() {
+        worker.step(erosionBatchSize).then(({ alive, heightMap }) => {
+          let newMin = Infinity, newMax = -Infinity;
+          for (const v of heightMap) { if (v < newMin) newMin = v; if (v > newMax) newMax = v; }
+          heightMapRef.current.hm = heightMap;
+          heightMapRef.current.minH = newMin;
+          heightMapRef.current.maxH = newMax;
+          const ctx = canvasRef.current.getContext('2d');
+          const img2 = ctx.createImageData(width, height);
+          for (let i = 0; i < width * height; i++) {
+            const norm = Math.floor(((heightMap[i] - newMin) / (newMax - newMin || 1)) * 255);
+            img2.data[4 * i] = norm;
+            img2.data[4 * i + 1] = norm;
+            img2.data[4 * i + 2] = norm;
+            img2.data[4 * i + 3] = 255;
+          }
+          ctx.putImageData(img2, 0, 0);
+          setErosionProgress((erosionDroplets - alive) / erosionDroplets);
+          if (alive) setTimeout(runBatch, 0);
+          else setErosionRunning(false);
+        });
       }
-      const sim = erosionSimRef.current;
-      sim.stepDroplets(erosionBatchSize);
-      // Write back to buffer
-      heightfieldRef.current = new Float32Array(sim.heightMap);
-      setHeightfieldVersion(v => v + 1);
-      const aliveAfter = sim.droplets.filter(d => d.alive).length;
-      const finished = sim.droplets.length - aliveAfter;
-      setErosionProgress(finished / sim.droplets.length);
-      if (aliveAfter > 0 && sim.dropletsActive) {
-        setTimeout(runBatch, 0);
-      } else {
-        setErosionProgress(1);
-        setErosionRunning(false);
-        setHeightfieldVersion(v => v + 1);
-      }
-    }
-    runBatch();
-  }, [geometry, terrainGenParams.meshResolution, erosionDroplets, erosionBatchSize, erosionParams]);
-
-  // Handler to reset erosion (restore to original terrain)
-  const handleResetErosion = React.useCallback(() => {
-    if (!geometry) return;
-    const pos = geometry.attributes.position.array;
-    const width = terrainGenParams.meshResolution + 1;
-    const height = terrainGenParams.meshResolution + 1;
-    // Reset to original mesh heights
-    for (let i = 0; i < width * height; i++) {
-      pos[i * 3 + 2] = geometry.attributes.position.getZ(i);
-    }
-    // Copy to buffer
-    const newHeightmap = new Float32Array(width * height);
-    for (let i = 0; i < width * height; i++) {
-      newHeightmap[i] = pos[i * 3 + 2];
-    }
-    heightfieldRef.current = newHeightmap;
-    setHeightfieldVersion(v => v + 1);
-    setErosionProgress(undefined);
+      runBatch();
+    });
+  }, [erosionBatchSize, erosionDroplets, erosionParams]);
+  const handleStopErosion = useCallback(() => {
+    if (erosionWorkerRef.current) erosionWorkerRef.current.pause();
     setErosionRunning(false);
-    if (erosionSimRef.current) {
-      erosionSimRef.current = null;
+  }, []);
+  const handleResetErosion = useCallback(() => {
+    const orig = heightMapRef.current.original;
+    if (!orig) return;
+    if (erosionWorkerRef.current) {
+      erosionWorkerRef.current.reset(orig).then(() => {
+        const { width, height } = heightMapRef.current;
+        let minH2 = Infinity, maxH2 = -Infinity;
+        for (const v of orig) { if (v < minH2) minH2 = v; if (v > maxH2) maxH2 = v; }
+        heightMapRef.current.hm = new Float32Array(orig);
+        heightMapRef.current.minH = minH2;
+        heightMapRef.current.maxH = maxH2;
+        const ctx = canvasRef.current.getContext('2d');
+        const img3 = ctx.createImageData(width, height);
+        for (let i = 0; i < width * height; i++) {
+          const norm = Math.floor(((orig[i] - minH2) / (maxH2 - minH2 || 1)) * 255);
+          img3.data[4 * i] = norm;
+          img3.data[4 * i + 1] = norm;
+          img3.data[4 * i + 2] = norm;
+          img3.data[4 * i + 3] = 255;
+        }
+        ctx.putImageData(img3, 0, 0);
+        setErosionRunning(false);
+        setErosionProgress(undefined);
+      });
     }
-  }, [geometry, terrainGenParams.meshResolution]);
+  }, []);
 
-  // Always update mesh from the universal buffer when version changes
+  // 2D/3D view toggle and zoom/pan setup
+  const [show3DView, setShow3DView] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const panStartRef = useRef({ x: 0, y: 0 });
+  const isPanningRef = useRef(false);
+  const handleWheel = useCallback(e => { e.preventDefault(); const delta = -e.deltaY / 500; setZoom(z => Math.min(Math.max(z * (1 + delta), 0.1), 10)); }, []);
+  const handleMouseDown = useCallback(e => { isPanningRef.current = true; panStartRef.current = { x: e.clientX - pan.x, y: e.clientY - pan.y }; }, [pan]);
+  const handleMouseMove = useCallback(e => { if (isPanningRef.current) { setPan({ x: e.clientX - panStartRef.current.x, y: e.clientY - panStartRef.current.y }); } }, []);
+  const handleMouseUp = useCallback(() => { isPanningRef.current = false; }, []);
+  // 3D view data computation
+  const noise2D_3d = useMemo(() => createImprovedNoise2D(params.seed), [params.seed]);
+  const previewRes3d = 512;
+  const effRes3d = params.useExportResolution ? params.meshResolution : previewRes3d;
+  const { geometry, slopeMap, curvatureMap, flowMap } = useMemo(
+    () => generateTerrain({ ...params, frequency: 0.15, meshResolution: effRes3d }, noise2D_3d),
+    [params, noise2D_3d, effRes3d]
+  );
+  const [terrainMaterial, setTerrainMaterial] = useState(null);
   useEffect(() => {
-    if (!geometry || !heightfieldRef.current) return;
-    const pos = geometry.attributes.position.array;
-    const width = terrainGenParams.meshResolution + 1;
-    const height = terrainGenParams.meshResolution + 1;
-    for (let i = 0; i < width * height; i++) {
-      pos[i * 3 + 2] = heightfieldRef.current[i];
-    }
-    geometry.attributes.position.needsUpdate = true;
-    geometry.computeVertexNormals();
-  }, [heightfieldVersion, geometry, terrainGenParams.meshResolution]);
+    let cancelled = false;
+    createTexturedTerrainMaterial({
+      heightScale: params.heightScale,
+      rockHeight: params.rockHeight,
+      moistureScale: params.moistureScale,
+      moistureNoiseScale: params.moistureNoiseScale,
+      terrainBlendSharpness: params.terrainBlendSharpness,
+      textureResolution: params.textureResolution,
+      gravelIntensity: params.gravelIntensity,
+      gravelScale: params.gravelScale,
+      sedimentCurvatureIntensity: params.sedimentCurvatureIntensity,
+      albedoMapUrl: params.albedoMapUrl,
+      normalMapUrl: params.normalMapUrl,
+      roughnessMapUrl: params.roughnessMapUrl,
+      displacementMapUrl: params.displacementMapUrl,
+      textureScale: params.textureScale,
+      normalMapStrength: params.normalMapStrength,
+      displacementScale: params.displacementScale,
+      roughnessMultiplier: params.roughnessMultiplier,
+      albedoIntensity: params.albedoIntensity
+    }).then(mat => { if (!cancelled) setTerrainMaterial(mat); });
+    return () => { cancelled = true; };
+  }, [
+    params.heightScale, params.rockHeight, params.moistureScale, params.moistureNoiseScale,
+    params.terrainBlendSharpness, params.textureResolution, params.gravelIntensity,
+    params.gravelScale, params.sedimentCurvatureIntensity, params.albedoMapUrl, params.normalMapUrl,
+    params.roughnessMapUrl, params.displacementMapUrl, params.textureScale, params.normalMapStrength,
+    params.displacementScale, params.roughnessMultiplier, params.albedoIntensity
+  ]);
+  const waterPlane = useMemo(() => {
+    if (!params.enableWater) return null;
+    return createWaterPlane(Math.max(params.size, params.size), {
+      waterLevel: params.waterLevel,
+      waterColor: '#00ffff',
+      useLOD: false
+    });
+  }, [params.enableWater, params.size, params.waterLevel]);
 
   return (
-    <div style={{ display: 'flex', height: '100vh', width: '100vw', backgroundColor: '#1e1e1e', color: '#ffffff' }}>
-      <SettingsPanel 
+    <div style={{ display: 'flex', height: '100vh', width: '100vw', backgroundColor: '#1e1e1e' }}>
+      <SettingsPanel
         params={{
           ...params,
-          erosionProgress,
           erosionRunning,
-          onStartErosion: erosionRunning ? undefined : handleStartErosion,
+          erosionProgress,
+          onStartErosion: !erosionRunning ? handleStartErosion : undefined,
           onStopErosion: erosionRunning ? handleStopErosion : undefined,
-          onResetErosion: handleResetErosion,
+          onResetErosion: handleResetErosion
         }}
-        onParamChange={handleParamChange} 
-        onReset={handleReset}
+        onParamChange={(key, value) => setParams(prev => ({ ...prev, [key]: value }))}
+        onReset={() => setParams(defaultParams)}
       />
-      <PresetPanel onSelectPreset={handlePresetSelect} />
-      
-      <div style={{ flex: 1, position: 'relative' }}>
-        <Canvas shadows camera={{ position: CAMERA_POSITION, fov: CAMERA_FOV }}>
-          {/* eslint-disable-next-line react/no-unknown-property */}
-          {terrainMaterial && (
-            <mesh
-              key={terrainMaterial.uuid}
-              geometry={geometry}
-              material={terrainMaterial}
-              vertexColors={true}
-              rotation={[-Math.PI / 2, 0, 0]}
+      <div style={{ flex: 1, padding: '20px', backgroundColor: '#222' }}>
+        {/* Web worker loading bar */}
+        <div style={{ height: '6px', background: '#333', marginBottom: '10px' }}>
+          {erosionRunning && (
+            <div style={{ width: `${erosionProgress * 100}%`, height: '100%', background: '#6ec1e4', transition: 'width 0.2s' }} />
+          )}
+        </div>
+        {/* View controls */}
+        <div style={{ marginBottom: '10px' }}>
+          {!show3DView && (
+            <button onClick={handleGenerateHeightmap} style={{ marginRight: '10px' }}>
+              Generate Heightmap
+            </button>
+          )}
+          <button onClick={() => setShow3DView(v => !v)}>
+            {show3DView ? '2D View' : '3D View'}
+          </button>
+        </div>
+        {/* Display area */}
+        <div
+          style={{ width: '100%', height: 'calc(100% - 60px)', overflow: 'hidden', position: 'relative' }}
+          onWheel={!show3DView ? handleWheel : undefined}
+          onMouseDown={!show3DView ? handleMouseDown : undefined}
+          onMouseMove={!show3DView ? handleMouseMove : undefined}
+          onMouseUp={!show3DView ? handleMouseUp : undefined}
+          onMouseLeave={!show3DView ? handleMouseUp : undefined}
+        >
+          {show3DView ? (
+            <Canvas shadows camera={{ position: CAMERA_POSITION, fov: CAMERA_FOV }} style={{ width: '100%', height: '100%' }}>
+              {terrainMaterial && (
+                <mesh
+                  geometry={geometry}
+                  material={terrainMaterial}
+                  vertexColors
+                  rotation={[-Math.PI / 2, 0, 0]}
+                />
+              )}
+              {waterPlane && <Water object={waterPlane} />}
+              <gridHelper args={GRID_HELPER_ARGS} />
+              <axesHelper args={AXES_HELPER_ARGS} />
+              <OrbitControls enableZoom enableRotate enablePan />
+            </Canvas>
+          ) : (
+            <canvas
+              ref={canvasRef}
+              style={{
+                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                transformOrigin: '0 0',
+                cursor: isPanningRef.current ? 'grabbing' : 'grab',
+                width: '100%',
+                height: '100%'
+              }}
             />
           )}
-          {waterPlane && <Water object={waterPlane} />}
-
-          {/* Render all scatter layers */}
-          {scatterLayerData.map(({ layer, points, width, height }, layerIdx) => {
-            if (layer.debug) {
-              return points.map((pt, i) => {
-                const rand = ((i * 9301 + layer.seed * 49297) % 233280) / 233280;
-                const rand2 = ((i * 12345 + layer.seed * 67891) % 233280) / 233280;
-                const jitterX = (rand - 0.5) * (1 / (width - 1)) * terrainGenParams.size * layer.jitter;
-                const jitterY = (rand2 - 0.5) * (1 / (height - 1)) * terrainGenParams.size * layer.jitter;
-                const x = (pt.x / (width - 1) - 0.5) * terrainGenParams.size + jitterX;
-                const y = (pt.y / (height - 1) - 0.5) * terrainGenParams.size + jitterY;
-                const idx = pt.y * width + pt.x;
-                const z = geometry.attributes.position.getZ(idx);
-                return (
-                  <mesh key={`mask-dot-${layerIdx}-${i}`} position={[x, z, y]}>
-                    <sphereGeometry args={[0.07, 8, 8]} />
-                    <meshStandardMaterial color="red" />
-                  </mesh>
-                );
-              });
-            }
-            // Billboard tree scatter
-            if (layer.objectType === 'tree') {
-              // Use instanced rendering for all billboard trees
-              return (
-                <InstancedBillboardTrees
-                  key={`instanced-billboard-trees-${layerIdx}`}
-                  points={points}
-                  getZ={(x, y) => geometry.attributes.position.getZ(y * width + x)}
-                  width={width}
-                  height={height}
-                  layer={layer}
-                  params={terrainGenParams}
-                  textureUrl={'/tree.png'}
-                />
-              );
-            }
-            // Instanced grass clumps scatter
-            if (layer.objectType === 'grass') {
-              return (
-                <InstancedGrassClumps
-                  key={`instanced-grass-clumps-${layerIdx}`}
-                  points={points}
-                  getZ={(x, y) => geometry.attributes.position.getZ(y * width + x)}
-                  width={width}
-                  height={height}
-                  layer={layer}
-                  params={terrainGenParams}
-                  useSimpleMesh={true}
-                />
-              );
-            }
-            // Otherwise, render as individual objects
-            const ObjectComponent = OBJECT_COMPONENTS[layer.objectType] || BillboardTree;
-            return points.map((pt, i) => {
-              const rand = ((i * 9301 + layer.seed * 49297) % 233280) / 233280;
-              const rand2 = ((i * 12345 + layer.seed * 67891) % 233280) / 233280;
-              const jitterX = (rand - 0.5) * (1 / (width - 1)) * terrainGenParams.size * layer.jitter;
-              const jitterY = (rand2 - 0.5) * (1 / (height - 1)) * terrainGenParams.size * layer.jitter;
-              const x = (pt.x / (width - 1) - 0.5) * terrainGenParams.size + jitterX;
-              const y = (pt.y / (height - 1) - 0.5) * terrainGenParams.size + jitterY;
-              const idx = pt.y * width + pt.x;
-              const z = geometry.attributes.position.getZ(idx);
-              const rotY = rand * Math.PI * 2;
-              const scale = layer.scale * (0.8 + rand * 0.6);
-              return (
-                <ObjectComponent
-                  key={`scatter-${layerIdx}-${i}`}
-                  position={[x, z, y]}
-                  rotation={[0, rotY, 0]}
-                  scale={[scale, scale, scale]}
-                  seed={layer.seed + i}
-                />
-              );
-            });
-          })}
-
-          {/* eslint-disable-next-line react/no-unknown-property */}
-          <gridHelper args={GRID_HELPER_ARGS} />
-          {/* eslint-disable-next-line react/no-unknown-property */}
-          <axesHelper args={AXES_HELPER_ARGS} />
-          <OrbitControls enableZoom enableRotate enablePan />
-        </Canvas>
+        </div>
       </div>
     </div>
   );
