@@ -18,6 +18,7 @@ import BillboardTree, { InstancedBillboardTrees } from './components/BillboardTr
 import InstancedGrassClumps from './components/InstancedGrassClumps';
 import * as THREE from 'three';
 import ErosionWorkerService from './services/ErosionWorkerService';
+import TerrainWorkerService from './services/TerrainWorkerService';
 
 // Default parameters
 const defaultParams = {
@@ -162,13 +163,16 @@ function App() {
   // Erosion state and refs
   const [erosionRunning, setErosionRunning] = useState(false);
   const [erosionProgress, setErosionProgress] = useState(undefined);
+  const [terrainRunning, setTerrainRunning] = useState(false);
+  const [terrainProgress, setTerrainProgress] = useState(undefined);
   const erosionWorkerRef = useRef(null);
+  const terrainWorkerRef = useRef(null);
   const heightMapRef = useRef({ hm: null, width: 0, height: 0, minH: 0, maxH: 0, original: null });
   // Handler to generate and render a 2D heightmap
   const handleGenerateHeightmap = useCallback(() => {
     const noise2D = createImprovedNoise2D(params.seed);
-    const previewResolution = 512;
-    const resolution = params.useExportResolution ? params.meshResolution : previewResolution;
+    // Use meshResolution directly for 2D map
+    const resolution = params.meshResolution || 512;
     const { geometry } = generateTerrain({ ...params, frequency: 0.15, meshResolution: resolution }, noise2D);
     const positions = geometry.attributes.position.array;
     const width = resolution + 1;
@@ -223,7 +227,7 @@ function App() {
     setErosionRunning(true);
     setErosionProgress(0);
     worker.init(width, height, original, erosionParams, erosionDroplets).then(() => {
-      function runBatch() {
+    function runBatch() {
         worker.step(erosionBatchSize).then(({ alive, heightMap }) => {
           let newMin = Infinity, newMax = -Infinity;
           for (const v of heightMap) { if (v < newMin) newMin = v; if (v > newMax) newMax = v; }
@@ -244,8 +248,8 @@ function App() {
           if (alive) setTimeout(runBatch, 0);
           else setErosionRunning(false);
         });
-      }
-      runBatch();
+    }
+    runBatch();
     });
   }, [erosionBatchSize, erosionDroplets, erosionParams]);
   const handleStopErosion = useCallback(() => {
@@ -289,61 +293,62 @@ function App() {
   const handleMouseDown = useCallback(e => { isPanningRef.current = true; panStartRef.current = { x: e.clientX - pan.x, y: e.clientY - pan.y }; }, [pan]);
   const handleMouseMove = useCallback(e => { if (isPanningRef.current) { setPan({ x: e.clientX - panStartRef.current.x, y: e.clientY - panStartRef.current.y }); } }, []);
   const handleMouseUp = useCallback(() => { isPanningRef.current = false; }, []);
-  // 3D view data computation
-  const noise2D_3d = useMemo(() => createImprovedNoise2D(params.seed), [params.seed]);
-  const previewRes3d = 512;
-  const effRes3d = params.useExportResolution ? params.meshResolution : previewRes3d;
-  const { geometry, slopeMap, curvatureMap, flowMap } = useMemo(
-    () => generateTerrain({ ...params, frequency: 0.15, meshResolution: effRes3d }, noise2D_3d),
-    [params, noise2D_3d, effRes3d]
-  );
-  const [terrainMaterial, setTerrainMaterial] = useState(null);
-  useEffect(() => {
-    let cancelled = false;
-    createTexturedTerrainMaterial({
-      heightScale: params.heightScale,
-      rockHeight: params.rockHeight,
-      moistureScale: params.moistureScale,
-      moistureNoiseScale: params.moistureNoiseScale,
-      terrainBlendSharpness: params.terrainBlendSharpness,
-      textureResolution: params.textureResolution,
-      gravelIntensity: params.gravelIntensity,
-      gravelScale: params.gravelScale,
-      sedimentCurvatureIntensity: params.sedimentCurvatureIntensity,
-      albedoMapUrl: params.albedoMapUrl,
-      normalMapUrl: params.normalMapUrl,
-      roughnessMapUrl: params.roughnessMapUrl,
-      displacementMapUrl: params.displacementMapUrl,
-      textureScale: params.textureScale,
-      normalMapStrength: params.normalMapStrength,
-      displacementScale: params.displacementScale,
-      roughnessMultiplier: params.roughnessMultiplier,
-      albedoIntensity: params.albedoIntensity
-    }).then(mat => { if (!cancelled) setTerrainMaterial(mat); });
-    return () => { cancelled = true; };
-  }, [
-    params.heightScale, params.rockHeight, params.moistureScale, params.moistureNoiseScale,
-    params.terrainBlendSharpness, params.textureResolution, params.gravelIntensity,
-    params.gravelScale, params.sedimentCurvatureIntensity, params.albedoMapUrl, params.normalMapUrl,
-    params.roughnessMapUrl, params.displacementMapUrl, params.textureScale, params.normalMapStrength,
-    params.displacementScale, params.roughnessMultiplier, params.albedoIntensity
-  ]);
-  const waterPlane = useMemo(() => {
-    if (!params.enableWater) return null;
-    return createWaterPlane(Math.max(params.size, params.size), {
-      waterLevel: params.waterLevel,
-      waterColor: '#00ffff',
-      useLOD: false
+  // 3D view on-demand data
+  const [threeData, setThreeData] = useState(null);
+  const handleGenerate3D = useCallback(() => {
+    const terrainWorker = new TerrainWorkerService();
+    terrainWorkerRef.current = terrainWorker;
+    setTerrainRunning(true);
+    setTerrainProgress(0);
+    terrainWorker.generate(params, p => setTerrainProgress(p)).then(data => {
+      const { geometryData, scatterData } = data;
+      // Reconstruct geometry
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(geometryData.positions), 3));
+      geom.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(geometryData.normals), 3));
+      if (geometryData.uvs.length) geom.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(geometryData.uvs), 2));
+      if (geometryData.indices.length) geom.setIndex(new THREE.BufferAttribute(new Uint32Array(geometryData.indices), 1));
+      // Create threeData
+      // Water plane recreated on main thread
+      const waterPlane = params.enableWater
+        ? createWaterPlane( Math.max(params.size, params.size), { waterLevel: params.waterLevel, waterColor: '#00ffff', useLOD: false })
+        : null;
+      setThreeData({ geometry: geom, material: null, water: waterPlane, scatterData });
+      // Create material on main thread
+      createTexturedTerrainMaterial({
+        heightScale: params.heightScale, rockHeight: params.rockHeight,
+        moistureScale: params.moistureScale, moistureNoiseScale: params.moistureNoiseScale,
+        terrainBlendSharpness: params.terrainBlendSharpness, textureResolution: params.textureResolution,
+        gravelIntensity: params.gravelIntensity, gravelScale: params.gravelScale,
+        sedimentCurvatureIntensity: params.sedimentCurvatureIntensity,
+        albedoMapUrl: params.albedoMapUrl, normalMapUrl: params.normalMapUrl,
+        roughnessMapUrl: params.roughnessMapUrl, displacementMapUrl: params.displacementMapUrl,
+        textureScale: params.textureScale, normalMapStrength: params.normalMapStrength,
+        displacementScale: params.displacementScale, roughnessMultiplier: params.roughnessMultiplier,
+        albedoIntensity: params.albedoIntensity
+      }).then(mat => setThreeData(td => ({ ...td, material: mat })));
+      setTerrainRunning(false);
+      setTerrainProgress(undefined);
+      setShow3DView(true);
     });
-  }, [params.enableWater, params.size, params.waterLevel]);
+  }, [params]);
+
+  // Combined worker activity
+  const anyWorkerRunning = erosionRunning || terrainRunning;
+  const combinedProgress = anyWorkerRunning ? (
+    ((erosionRunning ? (erosionProgress || 0) : 0) + (terrainRunning ? (terrainProgress || 0) : 0)) /
+    ((erosionRunning ? 1 : 0) + (terrainRunning ? 1 : 0))
+  ) : 0;
 
   return (
     <div style={{ display: 'flex', height: '100vh', width: '100vw', backgroundColor: '#1e1e1e' }}>
-      <SettingsPanel
+      <SettingsPanel 
         params={{
           ...params,
           erosionRunning,
           erosionProgress,
+          terrainRunning,
+          terrainProgress,
           onStartErosion: !erosionRunning ? handleStartErosion : undefined,
           onStopErosion: erosionRunning ? handleStopErosion : undefined,
           onResetErosion: handleResetErosion
@@ -354,8 +359,8 @@ function App() {
       <div style={{ flex: 1, padding: '20px', backgroundColor: '#222' }}>
         {/* Web worker loading bar */}
         <div style={{ height: '6px', background: '#333', marginBottom: '10px' }}>
-          {erosionRunning && (
-            <div style={{ width: `${erosionProgress * 100}%`, height: '100%', background: '#6ec1e4', transition: 'width 0.2s' }} />
+          {anyWorkerRunning && (
+            <div style={{ width: `${combinedProgress * 100}%`, height: '100%', background: '#6ec1e4', transition: 'width 0.2s' }} />
           )}
         </div>
         {/* View controls */}
@@ -365,45 +370,40 @@ function App() {
               Generate Heightmap
             </button>
           )}
-          <button onClick={() => setShow3DView(v => !v)}>
+          <button onClick={() => {
+            if (!show3DView) {
+              handleGenerate3D();
+            } else {
+              setShow3DView(false);
+            }
+          }}>
             {show3DView ? '2D View' : '3D View'}
           </button>
         </div>
         {/* Display area */}
-        <div
-          style={{ width: '100%', height: 'calc(100% - 60px)', overflow: 'hidden', position: 'relative' }}
-          onWheel={!show3DView ? handleWheel : undefined}
-          onMouseDown={!show3DView ? handleMouseDown : undefined}
-          onMouseMove={!show3DView ? handleMouseMove : undefined}
-          onMouseUp={!show3DView ? handleMouseUp : undefined}
-          onMouseLeave={!show3DView ? handleMouseUp : undefined}
-        >
-          {show3DView ? (
+        <div style={{ width: '100%', height: 'calc(100% - 60px)', overflow: 'hidden', position: 'relative' }}>
+          {show3DView && threeData ? (
             <Canvas shadows camera={{ position: CAMERA_POSITION, fov: CAMERA_FOV }} style={{ width: '100%', height: '100%' }}>
-              {terrainMaterial && (
-                <mesh
-                  geometry={geometry}
-                  material={terrainMaterial}
-                  vertexColors
-                  rotation={[-Math.PI / 2, 0, 0]}
-                />
-              )}
-              {waterPlane && <Water object={waterPlane} />}
-              <gridHelper args={GRID_HELPER_ARGS} />
-              <axesHelper args={AXES_HELPER_ARGS} />
-              <OrbitControls enableZoom enableRotate enablePan />
-            </Canvas>
+              <mesh geometry={threeData.geometry} material={threeData.material} vertexColors rotation={[-Math.PI / 2, 0, 0]} />
+              {threeData.water && <Water object={threeData.water} />}
+              {threeData.scatterData.map(({ layer, points }, idx) => {
+            if (layer.objectType === 'tree') {
+                  return <InstancedBillboardTrees key={idx} points={points} params={params} />;
+                }
+            if (layer.objectType === 'grass') {
+                  return <InstancedGrassClumps key={idx} points={points} params={params} useSimpleMesh />;
+                }
+                const Component = OBJECT_COMPONENTS[layer.objectType] || BillboardTree;
+                return points.map((pt, i) => (
+                  <Component key={`${idx}-${i}`} position={[pt.x, pt.z, pt.y]} />
+                ));
+              })}
+          <gridHelper args={GRID_HELPER_ARGS} />
+          <axesHelper args={AXES_HELPER_ARGS} />
+          <OrbitControls enableZoom enableRotate enablePan />
+        </Canvas>
           ) : (
-            <canvas
-              ref={canvasRef}
-              style={{
-                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-                transformOrigin: '0 0',
-                cursor: isPanningRef.current ? 'grabbing' : 'grab',
-                width: '100%',
-                height: '100%'
-              }}
-            />
+            <canvas ref={canvasRef} style={{ width: '100%', height: '100%' }} />
           )}
         </div>
       </div>
