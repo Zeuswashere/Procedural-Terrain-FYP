@@ -22,7 +22,8 @@ export default class ErosionSimulator {
       minVolume: 0.01,         // Volume below which droplet disappears
       initialVolume: 1.0,      // Starting water volume of each droplet
       initialSpeed: 1.0,       // Starting speed (not strictly needed)
-      maxDropletLifetime: 30   // Max steps per droplet
+      maxDropletLifetime: 30,  // Max steps per droplet
+      slopeMapFactor: 0.001    // weight for slope influence
     }, params);
   }
 
@@ -100,8 +101,27 @@ export default class ErosionSimulator {
         // Update speed (gravity, friction)
         d.speed = Math.sqrt(Math.max(0, d.speed * d.speed + deltaH * -9.81));
         d.speed *= (1 - params.friction);
-        // Sediment capacity (proportional to speed, water, slope)
-        const capacity = Math.max(-deltaH, 0.01) * d.speed * d.water * params.sedimentCapacityFactor;
+        // Base capacity
+        let capacity = Math.max(-deltaH, 0.01) * d.speed * d.water * params.sedimentCapacityFactor;
+        // // Factor in precomputed slope (if provided) to boost capacity on steeper slopes
+        // if (this.slopeMap) {
+        //   const idx2 = cellY * width + cellX;
+        //   const rawSlope = this.slopeMap[idx2] || 0;
+        //   const clampedSlope = Math.min(rawSlope, 1);
+        //   capacity *= 1 + clampedSlope * this.params.slopeMapFactor;
+        // }
+        // // Factor in flow accumulation (more erosion where water concentrates)
+        // if (this.flowMap) {
+        //   const idx2 = cellY * width + cellX;
+        //   const flowFactor = this.flowMap[idx2] || 0;
+        //   capacity *= 1 + flowFactor;
+        // }
+        // // Factor in curvature (encourage erosion in concave areas)
+        // if (this.curvatureMap) {
+        //   const idx2 = cellY * width + cellX;
+        //   const curv = this.curvatureMap[idx2] || 0;
+        //   capacity *= 1 + Math.abs(curv);
+        // }
         // Erode or deposit
         if (d.sediment > capacity) {
           // Deposit

@@ -168,6 +168,9 @@ function App() {
   const erosionWorkerRef = useRef(null);
   const terrainWorkerRef = useRef(null);
   const heightMapRef = useRef({ hm: null, width: 0, height: 0, minH: 0, maxH: 0, original: null });
+  // 3D refresh logic: track when params change during 3D view
+  const [needsRefresh, setNeedsRefresh] = useState(false);
+  const lastParamsStr = useRef(JSON.stringify(params));
   // Handler to generate and render a 2D heightmap
   const handleGenerateHeightmap = useCallback(() => {
     const noise2D = createImprovedNoise2D(params.seed);
@@ -300,7 +303,7 @@ function App() {
     terrainWorkerRef.current = terrainWorker;
     setTerrainRunning(true);
     setTerrainProgress(0);
-    terrainWorker.generate(params, p => setTerrainProgress(p)).then(data => {
+    terrainWorker.generate(params, p => setTerrainProgress(p), heightMapRef.current.hm).then(data => {
       const { geometryData, scatterData } = data;
       // Reconstruct geometry
       const geom = new THREE.BufferGeometry();
@@ -326,12 +329,22 @@ function App() {
         textureScale: params.textureScale, normalMapStrength: params.normalMapStrength,
         displacementScale: params.displacementScale, roughnessMultiplier: params.roughnessMultiplier,
         albedoIntensity: params.albedoIntensity
-      }).then(mat => setThreeData(td => ({ ...td, material: mat })));
-      setTerrainRunning(false);
-      setTerrainProgress(undefined);
-      setShow3DView(true);
+      }).then(mat => {
+        setThreeData(td => ({ ...td, material: mat }));
+        setTerrainRunning(false);
+        setTerrainProgress(undefined);
+        setShow3DView(true);
+      });
     });
   }, [params]);
+
+  useEffect(() => {
+    const paramStr = JSON.stringify(params);
+    if (show3DView && threeData && paramStr !== lastParamsStr.current) {
+      setNeedsRefresh(true);
+    }
+    lastParamsStr.current = paramStr;
+  }, [params, show3DView, threeData]);
 
   // Combined worker activity
   const anyWorkerRunning = erosionRunning || terrainRunning;
@@ -382,6 +395,14 @@ function App() {
         </div>
         {/* Display area */}
         <div style={{ width: '100%', height: 'calc(100% - 60px)', overflow: 'hidden', position: 'relative' }}>
+          {/* Refresh button overlay when 3D needs regeneration */}
+          {needsRefresh && !terrainRunning && show3DView && threeData && (
+            <button
+              onClick={() => { handleGenerate3D(); setNeedsRefresh(false); }}
+              style={{ position: 'absolute', top: 10, right: 10, zIndex: 10, padding: '6px', background: '#6ec1e4', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
+              title="Refresh 3D"
+            >↻</button>
+          )}
           {show3DView && threeData ? (
             <Canvas shadows camera={{ position: CAMERA_POSITION, fov: CAMERA_FOV }} style={{ width: '100%', height: '100%' }}>
               <mesh geometry={threeData.geometry} material={threeData.material} vertexColors rotation={[-Math.PI / 2, 0, 0]} />

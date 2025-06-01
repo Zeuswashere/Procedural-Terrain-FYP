@@ -6,14 +6,36 @@ import * as THREE from 'three';
 self.onmessage = async (e) => {
   const { action, payload } = e.data;
   if (action === 'generate') {
-    const { params } = payload;
-    // Mesh generation
-    const noise2D = createImprovedNoise2D(params.seed);
-    const res = params.useExportResolution ? params.meshResolution : 512;
-    const terrainParams = { ...params, frequency: 0.15, meshResolution: res };
-    const { geometry } = generateTerrain(terrainParams, noise2D);
-    geometry.computeVertexNormals();
-    self.postMessage({ type: 'progress', progress: 0.4 });
+    const { params, heightMap } = payload;
+    let res;
+    if (heightMap instanceof Float32Array) {
+      // derive resolution from heightMap length
+      const size = Math.round(Math.sqrt(heightMap.length));
+      res = size - 1;
+    } else {
+      res = params.useExportResolution ? params.meshResolution : 512;
+    }
+    let geometry;
+    if (heightMap instanceof Float32Array) {
+      // Build plane and displace using proper world dimensions
+      const w = params.width || params.size;
+      const h = params.height || params.size;
+      geometry = new THREE.PlaneGeometry(w, h, res, res);
+      const pos = geometry.attributes.position.array;
+      for (let i = 0; i < heightMap.length; i++) {
+        pos[i * 3 + 2] = heightMap[i];
+      }
+      geometry.computeVertexNormals();
+      // Partial progress
+      self.postMessage({ type: 'progress', progress: 0.4 });
+    } else {
+      const noise2D = createImprovedNoise2D(params.seed);
+      const terrainParams = { ...params, frequency: 0.15, meshResolution: res };
+      const result = generateTerrain(terrainParams, noise2D);
+      geometry = result.geometry;
+      geometry.computeVertexNormals();
+      self.postMessage({ type: 'progress', progress: 0.4 });
+    }
     // Extract raw geometry data
     const posAttr = geometry.attributes.position.array;
     const normAttr = geometry.attributes.normal.array;

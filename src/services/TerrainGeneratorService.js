@@ -147,89 +147,6 @@ export const generateTerrain = (params, noise2D) => {
     positions[i * 3 + 2] = heightmap[iy * width + ix];
   }
 
-  // --- Step 1: Slope Map ---
-  const slopeMap = new Float32Array(width * height);
-  const dx = params.width / (width - 1);
-  const dy = params.height / (height - 1);
-  for (let iy = 1; iy < height - 1; iy++) {
-    for (let ix = 1; ix < width - 1; ix++) {
-      const idx = iy * width + ix;
-      const dzdx = (heightmap[iy * width + (ix + 1)] - heightmap[iy * width + (ix - 1)]) / (2 * dx);
-      const dzdy = (heightmap[(iy + 1) * width + ix] - heightmap[(iy - 1) * width + ix]) / (2 * dy);
-      slopeMap[idx] = Math.sqrt(dzdx * dzdx + dzdy * dzdy);
-    }
-  }
-  // Edge cells: copy nearest valid value
-  for (let ix = 0; ix < width; ix++) {
-    slopeMap[ix] = slopeMap[width + ix]; // top row
-    slopeMap[(height - 1) * width + ix] = slopeMap[(height - 2) * width + ix]; // bottom row
-  }
-  for (let iy = 0; iy < height; iy++) {
-    slopeMap[iy * width] = slopeMap[iy * width + 1]; // left col
-    slopeMap[iy * width + (width - 1)] = slopeMap[iy * width + (width - 2)]; // right col
-  }
-
-  // --- Step 2: Curvature Map ---
-  const curvatureMap = new Float32Array(width * height);
-  for (let iy = 1; iy < height - 1; iy++) {
-    for (let ix = 1; ix < width - 1; ix++) {
-      const idx = iy * width + ix;
-      const zc = heightmap[idx];
-      const zx1 = heightmap[iy * width + (ix + 1)];
-      const zx0 = heightmap[iy * width + (ix - 1)];
-      const zy1 = heightmap[(iy + 1) * width + ix];
-      const zy0 = heightmap[(iy - 1) * width + ix];
-      // Discrete Laplacian (second derivative)
-      curvatureMap[idx] = (zx1 + zx0 + zy1 + zy0 - 4 * zc) / (dx * dx);
-    }
-  }
-  // Edge cells: copy nearest valid value
-  for (let ix = 0; ix < width; ix++) {
-    curvatureMap[ix] = curvatureMap[width + ix]; // top row
-    curvatureMap[(height - 1) * width + ix] = curvatureMap[(height - 2) * width + ix]; // bottom row
-  }
-  for (let iy = 0; iy < height; iy++) {
-    curvatureMap[iy * width] = curvatureMap[iy * width + 1]; // left col
-    curvatureMap[iy * width + (width - 1)] = curvatureMap[iy * width + (width - 2)]; // right col
-  }
-
-  // --- Step 3: Flow Accumulation Map ---
-  const flowMap = new Float32Array(width * height);
-  // Initialize each cell with 1 (itself)
-  for (let i = 0; i < flowMap.length; i++) flowMap[i] = 1;
-  // Precompute downslope neighbor for each cell
-  const downslope = new Int32Array(width * height);
-  for (let iy = 0; iy < height; iy++) {
-    for (let ix = 0; ix < width; ix++) {
-      const idx = iy * width + ix;
-      let minZ = heightmap[idx];
-      let minIdx = idx;
-      // 8-connected neighbors
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          if (dx === 0 && dy === 0) continue;
-          const nx = ix + dx;
-          const ny = iy + dy;
-          if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
-          const nIdx = ny * width + nx;
-          if (heightmap[nIdx] < minZ) {
-            minZ = heightmap[nIdx];
-            minIdx = nIdx;
-          }
-        }
-      }
-      downslope[idx] = minIdx;
-    }
-  }
-  // Topological sort: process from lowest to highest
-  const indices = Array.from({length: width * height}, (_, i) => i);
-  indices.sort((a, b) => heightmap[a] - heightmap[b]);
-  for (let i = 0; i < indices.length; i++) {
-    const idx = indices[i];
-    const ds = downslope[idx];
-    if (ds !== idx) flowMap[ds] += flowMap[idx];
-  }
-
   // Edge blend (as before)
   for (let i = 0; i < positionAttr.count; i++) {
     const x = positionAttr.getX(i);
@@ -250,8 +167,8 @@ export const generateTerrain = (params, noise2D) => {
   }
   positionAttr.needsUpdate = true;
   geometry.computeVertexNormals();
-  // Return geometry, slopeMap, curvatureMap, and flowMap for further use
-  return { geometry, slopeMap, curvatureMap, flowMap };
+  // Return only geometry as map generation is now universal
+  return { geometry };
 };
 
 const applySmoothing = (positions, width, height, params) => {

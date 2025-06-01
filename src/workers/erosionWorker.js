@@ -1,4 +1,5 @@
 import ErosionSimulator from '../services/ErosionSimulator';
+import { computeSlopeMap, computeCurvatureMap, computeFlowMap } from '../services/HeightfieldService';
 
 let simulator = null;
 
@@ -7,7 +8,14 @@ self.onmessage = (e) => {
   switch(action) {
     case 'init': {
       const { width, height, heightMap, params, numDroplets } = payload;
+      // Compute slope, curvature, and flow maps using universal service
+      const slopeMap = computeSlopeMap(heightMap, width, height, params.size, params.size);
+      const curvatureMap = computeCurvatureMap(heightMap, width, height, params.size, params.size);
+      const flowMap = computeFlowMap(heightMap, width, height);
       simulator = new ErosionSimulator(width, height, heightMap, params);
+      simulator.slopeMap = slopeMap;
+      simulator.curvatureMap = curvatureMap;
+      simulator.flowMap = flowMap;
       simulator.start(numDroplets);
       self.postMessage({ type: 'initialized' });
       break;

@@ -13,7 +13,7 @@ export default class TerrainWorkerService {
     };
   }
 
-  generate(params, onProgress) {
+  generate(params, onProgress, heightMap) {
     return new Promise(resolve => {
       this.handlers.progress = onProgress;
       this.handlers.done = data => {
@@ -21,7 +21,14 @@ export default class TerrainWorkerService {
         this.handlers.done = null;
         resolve(data);
       };
-      this.worker.postMessage({ action: 'generate', payload: { params } });
+      const payload = { params };
+      const transfers = [];
+      if (heightMap instanceof Float32Array) {
+        const heightMapCopy = new Float32Array(heightMap);
+        payload.heightMap = heightMapCopy;
+        transfers.push(heightMapCopy.buffer);
+      }
+      this.worker.postMessage({ action: 'generate', payload }, transfers);
     });
   }
 
