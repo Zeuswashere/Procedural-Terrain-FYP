@@ -265,5 +265,5 @@ function mulberry32(a) {
 /**
  * Example usage:
  * const mask = generateScatterMask(heightmap, width, height, params);
- * const points = generateScatterPoints(mask, width, height, params);
+ * const points = generatePoissonScatterPoints(mask, width, height, params);
  */ 

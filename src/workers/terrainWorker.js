@@ -69,13 +69,23 @@ self.onmessage = async (e) => {
         terrainWidth: params.size,
         terrainHeight: params.size
       });
-      // world coords
-      const worldPts = pts.map(pt => ({
-        x: (pt.x / (width - 1) - 0.5) * params.size,
-        y: (pt.y / (height - 1) - 0.5) * params.size,
-        z: rawZ[pt.y * width + pt.x]
-      }));
-      scatterData.push({ layer, points: worldPts });
+      // Apply negative affinity filtering if requested
+      if (layer.negativeAffinityType && layer.negativeAffinityRadius > 0) {
+        const affinityRadius = layer.negativeAffinityRadius * (layer.pointRadius || 1);
+        // Gather grid points of previous layers with the specified objectType
+        const otherPts = scatterData
+          .filter(d => d.layer.objectType === layer.negativeAffinityType)
+          .flatMap(d => d.points);
+        if (otherPts.length > 0) {
+          pts = pts.filter(pt =>
+            otherPts.every(op =>
+              ((pt.x - op.x) * (pt.x - op.x) + (pt.y - op.y) * (pt.y - op.y)) > affinityRadius * affinityRadius
+            )
+          );
+        }
+      }
+      // Push grid points; world-coordinate conversion is handled in the main thread
+      scatterData.push({ layer, points: pts });
       self.postMessage({ type: 'progress', progress: 0.4 + 0.6 * ((i + 1) / scatterLayers.filter(l => l.enabled).length) });
     }
     // Send result (water plane will be recreated on main thread), transferring large buffers

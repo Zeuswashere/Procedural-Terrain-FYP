@@ -48,7 +48,7 @@ const BillboardTree = ({ position = [0, 0, 0], scale = [1, 1, 1], textureUrl = '
  * @param {object} props.params - Terrain params (for width/height)
  * @param {string} props.textureUrl - URL to the tree PNG texture
  */
-export const InstancedBillboardTrees = ({ points, getZ, width, height, layer, params, textureUrl = '/tree.png' }) => {
+export const InstancedBillboardTrees = ({ points, getZ, width, height, layer = {}, params, textureUrl = '/tree.png' }) => {
   const meshRef = useRef();
   const tempObj = useRef(new THREE.Object3D());
   const texture = useLoader(THREE.TextureLoader, textureUrl);
@@ -56,18 +56,22 @@ export const InstancedBillboardTrees = ({ points, getZ, width, height, layer, pa
 
   useFrame(() => {
     if (!meshRef.current) return;
+    const safeSeed = typeof layer.seed === 'number' ? layer.seed : 42;
+    const safeScale = typeof layer.scale === 'number' ? layer.scale : 1;
+    const safeJitter = typeof layer.jitter === 'number' ? layer.jitter : 0;
+    const worldSize = params.size || 10;
     points.forEach((pt, i) => {
-      // Jitter and scale logic (same as before)
-      const rand = ((i * 9301 + layer.seed * 49297) % 233280) / 233280;
-      const rand2 = ((i * 12345 + layer.seed * 67891) % 233280) / 233280;
-      const rand3 = ((i * 54321 + layer.seed * 13579) % 233280) / 233280;
-      const jitterX = (rand - 0.5) * (1 / (width - 1)) * params.width * layer.jitter;
-      const jitterY = (rand2 - 0.5) * (1 / (height - 1)) * params.height * layer.jitter;
-      const x = (pt.x / (width - 1) - 0.5) * params.width + jitterX;
-      const y = (pt.y / (height - 1) - 0.5) * params.height + jitterY;
+      // Use safeSeed instead of layer.seed
+      const rand = ((i * 9301 + safeSeed * 49297) % 233280) / 233280;
+      const rand2 = ((i * 12345 + safeSeed * 67891) % 233280) / 233280;
+      const rand3 = ((i * 54321 + safeSeed * 13579) % 233280) / 233280;
+      const jitterX = (rand - 0.5) * (1 / (width - 1)) * worldSize * safeJitter;
+      const jitterY = (rand2 - 0.5) * (1 / (height - 1)) * worldSize * safeJitter;
+      const x = (pt.x / (width - 1) - 0.5) * worldSize + jitterX;
+      const y = (pt.y / (height - 1) - 0.5) * worldSize + jitterY;
       const z = getZ(pt.x, pt.y);
       // Randomize scale, Y rotation, and horizontal flip
-      const scale = layer.scale * (0.8 + rand * 0.6);
+      const scale = safeScale * (0.8 + rand * 0.6);
       const flip = rand2 < 0.5 ? 1 : -1; // 50% chance to flip horizontally
       // Billboard: look at camera, offset up by half height
       tempObj.current.position.set(x, z + 0.5 * scale, y);

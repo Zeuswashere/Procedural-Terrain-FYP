@@ -139,16 +139,27 @@ function coerceNumericParams(params) {
   }
   // Also coerce scatterLayers numeric fields
   if (Array.isArray(out.scatterLayers)) {
-    out.scatterLayers = out.scatterLayers.map(layer => {
-      const layerNumeric = [
-        'density', 'pointRadius', 'scale', 'jitter', 'maxSlopeDeg', 'maskThreshold', 'seed', 'maxPoints'
-      ];
-      const l = { ...layer };
-      for (const k of layerNumeric) {
-        if (typeof l[k] === 'string') l[k] = +l[k];
-      }
-      return l;
-    });
+    out.scatterLayers = out.scatterLayers
+      .filter(l => l && typeof l === 'object') // Remove undefined/null
+      .map(layer => {
+        const layerNumeric = [
+          'density', 'pointRadius', 'scale', 'jitter', 'maxSlopeDeg', 'maskThreshold', 'seed', 'maxPoints'
+        ];
+        const l = { ...layer };
+        for (const k of layerNumeric) {
+          if (typeof l[k] === 'string') l[k] = +l[k];
+        }
+        // Ensure seed is present and valid
+        if (typeof l.seed !== 'number' || isNaN(l.seed)) l.seed = Math.floor(Math.random() * 100000);
+        // Ensure scale is present and valid
+        if (typeof l.scale !== 'number' || isNaN(l.scale)) l.scale = 1;
+        // Ensure jitter is present and valid
+        if (typeof l.jitter !== 'number' || isNaN(l.jitter)) l.jitter = 0;
+        // Ensure enabled is present and valid
+        if (typeof l.enabled !== 'boolean') l.enabled = true;
+        // Add other defaults as needed
+        return l;
+      });
   }
   if (out.sedimentCurvatureIntensity === undefined) out.sedimentCurvatureIntensity = 0.5;
   return out;
@@ -377,20 +388,79 @@ function App() {
           )}
         </div>
         {/* View controls */}
-        <div style={{ marginBottom: '10px' }}>
+        <div style={{ marginBottom: '10px', display: 'flex', gap: '10px' }}>
           {!show3DView && (
-            <button onClick={handleGenerateHeightmap} style={{ marginRight: '10px' }}>
+            <button 
+              onClick={handleGenerateHeightmap}
+              style={{ 
+                padding: '10px 20px',
+                background: '#6ec1e4',
+                border: 'none',
+                borderRadius: '8px',
+                color: 'white',
+                fontWeight: '600',
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+                boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                fontSize: '14px',
+                ':hover': {
+                  background: '#5aa8cc',
+                  transform: 'translateY(-1px)'
+                },
+                ':active': {
+                  transform: 'translateY(0)'
+                }
+              }}
+            >
+              <span>🗻</span>
               Generate Heightmap
             </button>
           )}
-          <button onClick={() => {
-            if (!show3DView) {
-              handleGenerate3D();
-            } else {
-              setShow3DView(false);
-            }
-          }}>
-            {show3DView ? '2D View' : '3D View'}
+          <button 
+            onClick={() => {
+              if (!show3DView) {
+                handleGenerate3D();
+              } else {
+                setShow3DView(false);
+              }
+            }}
+            style={{ 
+              padding: '10px 20px',
+              background: show3DView ? '#e46464' : '#6ec1e4',
+              border: 'none',
+              borderRadius: '8px',
+              color: 'white',
+              fontWeight: '600',
+              cursor: 'pointer',
+              transition: 'all 0.2s',
+              boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              fontSize: '14px',
+              ':hover': {
+                background: show3DView ? '#cc5353' : '#5aa8cc',
+                transform: 'translateY(-1px)'
+              },
+              ':active': {
+                transform: 'translateY(0)'
+              }
+            }}
+          >
+            {show3DView ? (
+              <>
+                <span>⬜</span>
+                2D View
+              </>
+            ) : (
+              <>
+                <span>🎮</span>
+                3D View
+              </>
+            )}
           </button>
         </div>
         {/* Display area */}
@@ -407,22 +477,65 @@ function App() {
             <Canvas shadows camera={{ position: CAMERA_POSITION, fov: CAMERA_FOV }} style={{ width: '100%', height: '100%' }}>
               <mesh geometry={threeData.geometry} material={threeData.material} vertexColors rotation={[-Math.PI / 2, 0, 0]} />
               {threeData.water && <Water object={threeData.water} />}
-              {threeData.scatterData.map(({ layer, points }, idx) => {
-            if (layer.objectType === 'tree') {
-                  return <InstancedBillboardTrees key={idx} points={points} params={params} />;
-                }
-            if (layer.objectType === 'grass') {
-                  return <InstancedGrassClumps key={idx} points={points} params={params} useSimpleMesh />;
-                }
-                const Component = OBJECT_COMPONENTS[layer.objectType] || BillboardTree;
-                return points.map((pt, i) => (
-                  <Component key={`${idx}-${i}`} position={[pt.x, pt.z, pt.y]} />
-                ));
-              })}
-          <gridHelper args={GRID_HELPER_ARGS} />
-          <axesHelper args={AXES_HELPER_ARGS} />
-          <OrbitControls enableZoom enableRotate enablePan />
-        </Canvas>
+              {threeData.scatterData
+                .filter(({ layer, points }) =>
+                  layer &&
+                  typeof layer.seed === 'number' &&
+                  typeof layer.scale === 'number' &&
+                  Array.isArray(points) &&
+                  layer.enabled
+                )
+                .map(({ layer, points }, idx) => {
+                  // Get heightmap info
+                  const { hm, width, height } = heightMapRef.current || {};
+                  // Provide a getZ function
+                  const getZ = (x, y) => {
+                    if (!hm || !width || !height) return 0;
+                    // Clamp x/y to valid range
+                    const xi = Math.max(0, Math.min(width - 1, Math.round(x)));
+                    const yi = Math.max(0, Math.min(height - 1, Math.round(y)));
+                    return hm[yi * width + xi];
+                  };
+
+                  if (layer.debug) {
+                    // Render debug points
+                    return points.map((pt, i) => (
+                      <mesh key={i} position={[pt.x, getZ(pt.x, pt.y), pt.y]}>
+                        <sphereGeometry args={[0.1, 8, 8]} />
+                        <meshStandardMaterial color="red" />
+                      </mesh>
+                    ));
+                  }
+                  if (layer.objectType === 'tree') {
+                    return (
+                      <InstancedBillboardTrees
+                        key={idx}
+                        points={points}
+                        getZ={getZ}
+                        width={width}
+                        height={height}
+                        layer={layer}
+                        params={params}
+                      />
+                    );
+                  }
+                  if (layer.objectType === 'grass') {
+                    return <InstancedGrassClumps key={idx} points={points} params={params} useSimpleMesh />;
+                  }
+                  const Component = OBJECT_COMPONENTS[layer.objectType] || BillboardTree;
+                  // For other object types, compute world coordinates from grid points
+                  return points.map((pt, i) => {
+                    const worldSize = params.size;
+                    const x = (pt.x / (width - 1) - 0.5) * worldSize;
+                    const z = (pt.y / (height - 1) - 0.5) * worldSize;
+                    const y = getZ(pt.x, pt.y);
+                    return <Component key={`${idx}-${i}`} position={[x, y, z]} />;
+                  });
+                })}
+              <gridHelper args={GRID_HELPER_ARGS} />
+              <axesHelper args={AXES_HELPER_ARGS} />
+              <OrbitControls enableZoom enableRotate enablePan />
+            </Canvas>
           ) : (
             <canvas ref={canvasRef} style={{ width: '100%', height: '100%' }} />
           )}
