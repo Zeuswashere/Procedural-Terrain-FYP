@@ -13,10 +13,13 @@ export const createImprovedNoise2D = (seed) => {
 };
 
 export const generateTerrain = (params, noise2D) => {
+  // Determine world extents, fallback to params.size if width/height not provided
+  const widthExtent = params.width !== undefined ? params.width : params.size;
+  const heightExtent = params.height !== undefined ? params.height : params.size;
   const meshResolution = params.meshResolution || 512;
   const geometry = new THREE.PlaneGeometry(
-    params.width,
-    params.height,
+    widthExtent,
+    heightExtent,
     meshResolution,
     meshResolution
   );
@@ -103,8 +106,8 @@ export const generateTerrain = (params, noise2D) => {
   for (let iy = 0; iy < height; iy++) {
     for (let ix = 0; ix < width; ix++) {
       // Map grid to world coordinates
-      const x = (ix / (width - 1) - 0.5) * params.width;
-      const y = (iy / (height - 1) - 0.5) * params.height;
+      const x = (ix / (width - 1) - 0.5) * widthExtent;
+      const y = (iy / (height - 1) - 0.5) * heightExtent;
       let h = 0;
       let amp = 1;
       let freq = params.frequency || 0.15;
@@ -120,8 +123,8 @@ export const generateTerrain = (params, noise2D) => {
         let vSimplex = simplex2(wx * freq, wy * freq);
         let vPerlin = perlin2(wx * freq, wy * freq);
         // Worley: use normalized coordinates in [0,1], clamped
-        let normX = clamp01(wx / params.width + 0.5);
-        let normY = clamp01(wy / params.height + 0.5);
+        let normX = clamp01(wx / widthExtent + 0.5);
+        let normY = clamp01(wy / heightExtent + 0.5);
         let vWorley = worley.getEuclidean({ x: normX, y: normY }, 1);
         vWorley = 1.0 - 2.0 * vWorley;
         // Ridge transform
@@ -151,8 +154,8 @@ export const generateTerrain = (params, noise2D) => {
   for (let i = 0; i < positionAttr.count; i++) {
     const x = positionAttr.getX(i);
     const y = positionAttr.getY(i);
-    const gridX = Math.round((x + params.width / 2) / (params.width / meshResolution));
-    const gridY = Math.round((y + params.height / 2) / (params.height / meshResolution));
+    const gridX = Math.round((x + widthExtent / 2) / (widthExtent / meshResolution));
+    const gridY = Math.round((y + heightExtent / 2) / (heightExtent / meshResolution));
     const margin = 1;
     const edgeDist = Math.min(gridX, gridY, width - 1 - gridX, height - 1 - gridY);
     if (edgeDist < margin) {
