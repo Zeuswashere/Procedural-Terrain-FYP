@@ -179,6 +179,7 @@ function App() {
   const erosionWorkerRef = useRef(null);
   const terrainWorkerRef = useRef(null);
   const heightMapRef = useRef({ hm: null, width: 0, height: 0, minH: 0, maxH: 0, original: null });
+  const [heightmapGenerated, setHeightmapGenerated] = useState(false);
   // 3D refresh logic: track when params change during 3D view
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const lastParamsStr = useRef(JSON.stringify(params));
@@ -217,8 +218,39 @@ function App() {
       img.data[4 * i + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
-  }, [params]);
+    setHeightmapGenerated(true);
+  }, [params, setHeightmapGenerated]);
   
+  // Handler to export current heightmap as PNG
+  const handleExportHeightmap = useCallback(() => {
+    const { hm, width, height, minH, maxH } = heightMapRef.current;
+    if (!hm) return;
+    const exportCanvas = document.createElement('canvas');
+    exportCanvas.width = width;
+    exportCanvas.height = height;
+    const ctx2 = exportCanvas.getContext('2d');
+    const imgData = ctx2.createImageData(width, height);
+    for (let i = 0; i < width * height; i++) {
+      const norm = Math.floor(((hm[i] - minH) / (maxH - minH || 1)) * 255);
+      imgData.data[4 * i] = norm;
+      imgData.data[4 * i + 1] = norm;
+      imgData.data[4 * i + 2] = norm;
+      imgData.data[4 * i + 3] = 255;
+    }
+    ctx2.putImageData(imgData, 0, 0);
+    exportCanvas.toBlob(blob => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `heightmap_${width}x${height}.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    }, 'image/png');
+  }, []);
+
   // Erosion simulation parameters and handlers
   const erosionDroplets = params.erosionDroplets || 100000;
   const erosionBatchSize = params.erosionBatchSize || 1000;
@@ -417,6 +449,36 @@ function App() {
             >
               <span>🗻</span>
               Generate Heightmap
+            </button>
+          )}
+          {!show3DView && heightmapGenerated && (
+            <button 
+              onClick={handleExportHeightmap}
+              style={{ 
+                padding: '10px 20px',
+                background: '#6ec1e4',
+                border: 'none',
+                borderRadius: '8px',
+                color: 'white',
+                fontWeight: '600',
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+                boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                fontSize: '14px',
+                ':hover': {
+                  background: '#5aa8cc',
+                  transform: 'translateY(-1px)'
+                },
+                ':active': {
+                  transform: 'translateY(0)'
+                }
+              }}
+            >
+              <span>💾</span>
+              Export Heightmap
             </button>
           )}
           <button 
