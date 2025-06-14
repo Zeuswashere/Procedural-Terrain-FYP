@@ -1,70 +1,160 @@
-# Getting Started with Create React App
+# Procedural Terrain Generator
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+A sophisticated web-based terrain generator that creates, erodes, textures, and visualizes 3D terrain using React and Three.js. The application features real-time parameter controls, web worker-based computations, and both 2D and 3D visualization modes.
 
-## Available Scripts
+## Features
 
-In the project directory, you can run:
+- Procedural terrain generation using multiple noise algorithms
+- Hydraulic erosion simulation
+- Advanced texturing system with multiple texture maps
+- Scattering system for trees, rocks, and grass
+- Real-time parameter controls
+- 2D heightmap and 3D visualization modes
+- Web worker-based computations for performance
+- Export capabilities for heightmaps
 
-### `npm start`
+## Getting Started
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+### Prerequisites
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+- Node.js (v14 or higher)
+- npm (v6 or higher)
 
-### `npm test`
+### Installation
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+1. Clone the repository:
+```bash
+git clone 'https://github.com/fakhirsh/fyp-terrain.git'
+cd fyp-terrain
+```
 
-### `npm run build`
+2. Install dependencies:
+```bash
+npm install
+```
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+3. Start the development server:
+```bash
+npm start
+```
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+The application will open in your browser at [http://localhost:3000](http://localhost:3000).
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+## Parameter Controls
 
-### `npm run eject`
+The application provides a comprehensive set of parameters to control terrain generation:
 
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
+### Basic Terrain Parameters
+- **Size**: Overall size of the terrain (default: 3.5)
+- **Mesh Resolution**: Resolution of the terrain mesh (default: 512)
 
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+### Noise Parameters
+- **Amplitude**: Height range of the terrain (default: 2.5)
+- **Octaves**: Number of noise layers (default: 8)
+- **Lacunarity**: Frequency multiplier between octaves (default: 2.4)
+- **Gain**: Amplitude multiplier between octaves (default: 0.45)
+- **Seed**: Random seed for noise generation
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
+### Worley Noise Parameters
+- **Worley Points**: Number of points for Worley noise (default: 756)
+- **Worley Weight**: Influence of Worley noise (default: 0.3)
+- **Worley Dimension**: Dimension of Worley noise (default: 1)
 
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
+### Domain Warping
+- **Use Domain Warping**: Enable/disable domain warping
+- **Warp Type**: Type of domain warping ('fractal' or 'simple')
+- **Warp Strength**: Strength of domain warping (default: 0.25)
+- **Warp Frequency**: Frequency of domain warping (default: 0.2)
+- **Warp Iterations**: Number of warping iterations (default: 2)
 
-## Learn More
+### Water Parameters
+- **Water Level**: Height of the water plane (default: 3.7)
+- **Enable Water**: Toggle water visualization
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
+### Texturing Parameters
+- **Height Scale**: Scale of height-based texturing (default: 0.5)
+- **Rock Height**: Height threshold for rock texturing (default: 0.7)
+- **Moisture Scale**: Scale of moisture-based texturing (default: 2.5)
+- **Moisture Noise Scale**: Scale of moisture noise (default: 0.05)
+- **Terrain Blend Sharpness**: Sharpness of terrain blending (default: 0.7)
+- **Texture Resolution**: Resolution of texture maps (default: 4.0)
 
-To learn React, check out the [React documentation](https://reactjs.org/).
+### Advanced Texturing
+- **Gravel Intensity**: Intensity of gravel texturing (default: 0.5)
+- **Gravel Scale**: Scale of gravel texturing (default: 12.0)
+- **Sediment Curvature Intensity**: Intensity of sediment curvature (default: 1)
 
-### Code Splitting
+### Texture Maps
+- **Albedo Map**: Base color texture
+- **Normal Map**: Surface normal texture
+- **Roughness Map**: Surface roughness texture
+- **Displacement Map**: Height displacement texture
+- **Texture Scale**: Scale of texture maps (default: 20.0)
+- **Normal Map Strength**: Strength of normal mapping (default: 1.0)
+- **Displacement Scale**: Scale of displacement mapping (default: 0.02)
+- **Roughness Multiplier**: Multiplier for roughness (default: 1.0)
+- **Albedo Intensity**: Intensity of albedo map (default: 0.1)
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
+### Scatter Layer Parameters
+Each scatter layer (trees, rocks, grass) can be configured with:
+- **Density**: Number of objects per unit area
+- **Scale**: Size of scattered objects
+- **Jitter**: Random position variation
+- **Max Slope**: Maximum slope for object placement
+- **Mask Threshold**: Height threshold for placement
+- **Seed**: Random seed for placement
+- **Max Points**: Maximum number of objects
 
-### Analyzing the Bundle Size
+## Usage
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
+1. **Generate Heightmap**
+   - Click "Generate Heightmap" to create a 2D heightmap
+   - Adjust parameters in the settings panel
+   - Export the heightmap if desired
 
-### Making a Progressive Web App
+2. **Erosion Simulation** (optional)
+   - Start erosion simulation to modify the terrain
+   - Adjust erosion parameters
+   - Stop or reset erosion as needed
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
+3. **3D Visualization**
+   - Click "3D View" to switch to 3D mode
+   - Use OrbitControls to navigate:
+     - Left click + drag to rotate
+     - Right click + drag to pan
+     - Scroll to zoom
+   - Toggle water visualization
+   - Adjust scatter layer parameters
 
-### Advanced Configuration
+## Performance Considerations
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
+- The application uses web workers for heavy computations
+- 3D view is generated on-demand to save resources
+- Use lower mesh resolution for faster generation
+- Adjust scatter layer density for better performance
 
-### Deployment
+## Development
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
+### Available Scripts
 
-### `npm run build` fails to minify
+- `npm start`: Run development server
+- `npm test`: Run tests
+- `npm run build`: Build for production
+- `npm run eject`: Eject from Create React App
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+### Project Structure
+
+- `src/components/`: React components
+- `src/services/`: Core services (terrain generation, erosion, etc.)
+- `src/hooks/`: Custom React hooks
+- `src/utils/`: Utility functions
+
+## License
+
+Apache 2.0
+
+## Acknowledgments
+
+- Three.js for 3D rendering
+- React for UI framework
+- Create React App for project setup

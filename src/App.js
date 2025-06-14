@@ -22,21 +22,21 @@ import TerrainWorkerService from './services/TerrainWorkerService';
 
 // Default parameters
 const defaultParams = {
-  size: 10,
-  meshResolution: 128,
+  size: 3.5,
+  meshResolution: 512,
   
   // Multi-layered noise parameters
-  amplitude: 1.0, // Height Range
-  octaves: 6,
-  lacunarity: 2.0,
-  gain: 0.5,
+  amplitude: 2.5, // Height Range
+  octaves: 8,
+  lacunarity: 2.4,
+  gain: 0.45,
   seed: Math.random() * 1000,
   
   // Worley noise parameters
-  worleyPoints: 256,
+  worleyPoints: 756,
   worleySeed: Math.random() * 1000,
-  worleyWeight: 0.5,
-  worleyDimension: 2,
+  worleyWeight: 0.3,
+  worleyDimension: 1,
   
   // Ridged noise
   ridged: false,
@@ -45,12 +45,12 @@ const defaultParams = {
   // Domain warping
   useDomainWarp: true,
   warpType: 'fractal',
-  warpStrength: 0.5,
-  warpFrequency: 0.02,
-  warpIterations: 3,
+  warpStrength: 0.25,
+  warpFrequency: 0.2,
+  warpIterations: 2,
   
   // Water
-  waterLevel: 0.0,
+  waterLevel: 3.7,
   
   // Smoothing
   applySmoothing: false,
@@ -59,21 +59,21 @@ const defaultParams = {
   
   // Procedural texturing
   heightScale: 0.5,
-  rockHeight: 0.6,
-  moistureScale: 0.8,
+  rockHeight: 0.7,
+  moistureScale: 2.5,
   moistureNoiseScale: 0.05,
-  terrainBlendSharpness: 1.5,
+  terrainBlendSharpness: 0.7,
   
   // Water parameters
   enableWater: false,
   
   // Texture resolution
-  textureResolution: 1.0,
+  textureResolution: 4.0,
   
   // Enhanced texturing
   gravelIntensity: 0.5,
   gravelScale: 12.0,
-  sedimentCurvatureIntensity: 0.5,
+  sedimentCurvatureIntensity: 1.0,
 
   // Texture maps and advanced texturing
   albedoMapUrl: '',
@@ -84,7 +84,7 @@ const defaultParams = {
   normalMapStrength: 1.0,
   displacementScale: 0.02,
   roughnessMultiplier: 1.0,
-  albedoIntensity: 0.6,
+  albedoIntensity: 0.1,
 
   // Empty scatter layers by default
   scatterLayers: []
