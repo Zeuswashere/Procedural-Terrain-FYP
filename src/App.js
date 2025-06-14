@@ -412,7 +412,7 @@ function App() {
         onParamChange={(key, value) => setParams(prev => ({ ...prev, [key]: value }))}
         onReset={() => setParams(defaultParams)}
       />
-      <div style={{ flex: 1, padding: '20px', backgroundColor: '#222' }}>
+      <div style={{ flex: 1, padding: '20px', backgroundColor: '#222', position: 'relative' }}>
         {/* Web worker loading bar */}
         <div style={{ height: '6px', background: '#333', marginBottom: '10px' }}>
           {anyWorkerRunning && (
@@ -437,14 +437,7 @@ function App() {
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
-                fontSize: '14px',
-                ':hover': {
-                  background: '#5aa8cc',
-                  transform: 'translateY(-1px)'
-                },
-                ':active': {
-                  transform: 'translateY(0)'
-                }
+                fontSize: '14px'
               }}
             >
               <span>🗻</span>
@@ -467,14 +460,7 @@ function App() {
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
-                fontSize: '14px',
-                ':hover': {
-                  background: '#5aa8cc',
-                  transform: 'translateY(-1px)'
-                },
-                ':active': {
-                  transform: 'translateY(0)'
-                }
+                fontSize: '14px'
               }}
             >
               <span>💾</span>
@@ -502,14 +488,7 @@ function App() {
               display: 'flex',
               alignItems: 'center',
               gap: '8px',
-              fontSize: '14px',
-              ':hover': {
-                background: show3DView ? '#cc5353' : '#5aa8cc',
-                transform: 'translateY(-1px)'
-              },
-              ':active': {
-                transform: 'translateY(0)'
-              }
+              fontSize: '14px'
             }}
           >
             {show3DView ? (
@@ -602,6 +581,15 @@ function App() {
             <canvas ref={canvasRef} style={{ width: '100%', height: '100%' }} />
           )}
         </div>
+        {/* Add PresetPanel */}
+        <PresetPanel 
+          onSelectPreset={(presetParams) => {
+            setParams(prev => ({ ...prev, ...presetParams }));
+            if (show3DView) {
+              setNeedsRefresh(true);
+            }
+          }} 
+        />
       </div>
     </div>
   );

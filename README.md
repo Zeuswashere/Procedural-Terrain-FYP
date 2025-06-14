@@ -105,6 +105,35 @@ Each scatter layer (trees, rocks, grass) can be configured with:
 - **Seed**: Random seed for placement
 - **Max Points**: Maximum number of objects
 
+## Quick Presets
+
+The application includes a PresetPanel that provides quick access to pre-configured terrain types. These presets are optimized for specific terrain features and can be accessed from the bottom right corner of the application.
+
+### Available Presets
+
+1. **Mountains & Valleys**
+   - High amplitude (2.5)
+   - Ridged noise enabled
+   - Strong domain warping
+   - Optimized for dramatic mountain ranges and deep valleys
+
+2. **Rolling Plains**
+   - Low amplitude (0.3)
+   - Smooth terrain
+   - No domain warping
+   - Perfect for gentle, rolling landscapes
+
+3. **Forest Hills**
+   - Medium amplitude (0.8)
+   - Moderate domain warping
+   - Balanced noise parameters
+   - Ideal for forested terrain with varied elevation
+
+To use a preset:
+1. Click on the desired preset from the PresetPanel
+2. The terrain parameters will be automatically updated
+3. Generate a new heightmap or switch to 3D view to see the changes
+
 ## Usage
 
 1. **Generate Heightmap**
