@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, memo, useRef, useEffect } from 'react';
 import PropTypes from 'prop-types';
 
 const accent = '#6ec1e4';
@@ -8,7 +8,7 @@ const labelColor = '#e3e3e3';
 const descColor = '#aab';
 const focusShadow = `0 0 0 2px ${accent}55`;
 
-const ParameterControl = ({ 
+const ParameterControl = memo(({ 
   label, 
   type, 
   value, 
@@ -21,8 +21,103 @@ const ParameterControl = ({
 }) => {
   const [sliderHover, setSliderHover] = React.useState(false);
   const [sliderFocus, setSliderFocus] = React.useState(false);
+  const [localValue, setLocalValue] = React.useState(value);
+  const [isFocused, setIsFocused] = React.useState(false);
+  const inputRef = useRef(null);
   const showBubble = sliderHover || sliderFocus;
-  
+
+  // Sync local value with prop value only when not focused
+  useEffect(() => {
+    if (!isFocused) {
+      setLocalValue(value);
+    }
+  }, [value, isFocused]);
+
+  const handleChange = useCallback((e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const newValue = type === 'checkbox' ? e.target.checked : e.target.value;
+    onChange(newValue);
+  }, [onChange, type]);
+
+  const handleNumberInput = useCallback((e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    
+    const input = e.target;
+    const newValue = input.value;
+    
+    // Always update local value while typing
+    setLocalValue(newValue);
+    
+    // Allow empty value for better UX while typing
+    if (newValue === '') {
+      return;
+    }
+
+    // Validate number
+    const numValue = Number(newValue);
+    if (isNaN(numValue)) return;
+
+    // Apply min/max constraints
+    let constrainedValue = numValue;
+    if (min !== undefined) constrainedValue = Math.max(constrainedValue, Number(min));
+    if (max !== undefined) constrainedValue = Math.min(constrainedValue, Number(max));
+
+    // Debounce the actual onChange call
+    const timeoutId = setTimeout(() => {
+      onChange(constrainedValue);
+    }, 100);
+
+    return () => clearTimeout(timeoutId);
+  }, [onChange, min, max]);
+
+  const handleKeyDown = useCallback((e) => {
+    if (type === 'number') {
+      // Prevent default behavior for arrow keys
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        e.preventDefault();
+      }
+
+      // Handle arrow key increments/decrements
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        const stepValue = Number(step) || 1;
+        const currentValue = Number(localValue) || 0;
+        const newValue = e.key === 'ArrowUp' 
+          ? currentValue + stepValue 
+          : currentValue - stepValue;
+        
+        // Apply min/max constraints
+        let constrainedValue = newValue;
+        if (min !== undefined) constrainedValue = Math.max(constrainedValue, Number(min));
+        if (max !== undefined) constrainedValue = Math.min(constrainedValue, Number(max));
+
+        setLocalValue(constrainedValue);
+        onChange(constrainedValue);
+      }
+    }
+  }, [type, localValue, step, min, max, onChange]);
+
+  const handleFocus = useCallback(() => {
+    setIsFocused(true);
+  }, []);
+
+  const handleBlur = useCallback(() => {
+    setIsFocused(false);
+    
+    // Ensure value is within bounds on blur
+    if (type === 'number' && localValue !== '') {
+      const numValue = Number(localValue);
+      let constrainedValue = numValue;
+      
+      if (min !== undefined) constrainedValue = Math.max(constrainedValue, Number(min));
+      if (max !== undefined) constrainedValue = Math.min(constrainedValue, Number(max));
+      
+      setLocalValue(constrainedValue);
+      onChange(constrainedValue);
+    }
+  }, [type, localValue, min, max, onChange]);
+
   return (
     <div style={{
       marginBottom: 18,
@@ -52,7 +147,7 @@ const ParameterControl = ({
         {label}
         {description && <span style={{ color: descColor, fontWeight: 400, fontSize: 13, marginLeft: 6 }}>{description}</span>}
       </label>
-        {type === 'range' && (
+      {type === 'range' && (
         <div style={{ display: 'flex', alignItems: 'center', marginTop: 10, position: 'relative', minHeight: 44 }}>
           <div style={{ flex: 1, position: 'relative', height: 36, display: 'flex', alignItems: 'center' }}>
             <input 
@@ -62,7 +157,11 @@ const ParameterControl = ({
               step={step} 
               value={value} 
               aria-label={label}
-              onChange={e => { e.preventDefault(); onChange(e.target.value); }} 
+              onChange={handleChange}
+              onMouseEnter={() => setSliderHover(true)}
+              onMouseLeave={() => setSliderHover(false)}
+              onFocus={() => setSliderFocus(true)}
+              onBlur={() => setSliderFocus(false)}
               style={{
                 width: '100%',
                 height: 8,
@@ -74,10 +173,6 @@ const ParameterControl = ({
                 transition: 'background 0.2s',
                 cursor: 'pointer',
               }}
-              onMouseEnter={() => setSliderHover(true)}
-              onMouseLeave={() => setSliderHover(false)}
-              onFocus={() => setSliderFocus(true)}
-              onBlur={() => setSliderFocus(false)}
             />
             {/* Custom thumb using ::-webkit-slider-thumb and ::-moz-range-thumb via style tag */}
             <style>{`
@@ -142,14 +237,18 @@ const ParameterControl = ({
               {value}
             </span>
           </div>
-            <input
-              type="number"
-              min={min}
-              max={max}
-              step={step}
-              value={value}
+          <input
+            ref={inputRef}
+            type="number"
+            min={min}
+            max={max}
+            step={step}
+            value={localValue}
             aria-label={label + ' value'}
-              onChange={e => { e.preventDefault(); onChange(e.target.value); }}
+            onChange={handleNumberInput}
+            onKeyDown={handleKeyDown}
+            onFocus={handleFocus}
+            onBlur={handleBlur}
             style={{
               width: 60,
               marginLeft: 12,
@@ -164,17 +263,21 @@ const ParameterControl = ({
               boxShadow: sliderFocus ? focusShadow : undefined,
               transition: 'box-shadow 0.2s',
             }}
-            />
-          </div>
-        )}
+          />
+        </div>
+      )}
       {type === 'number' && (
         <input 
+          ref={inputRef}
           type="number" 
           min={min} 
           max={max} 
           step={step}
-          value={value} 
-          onChange={e => { e.preventDefault(); onChange(e.target.value); }} 
+          value={localValue}
+          onChange={handleNumberInput}
+          onKeyDown={handleKeyDown}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
           style={{
             width: '100%',
             padding: '7px 10px',
@@ -192,10 +295,10 @@ const ParameterControl = ({
       )}
       {type === 'checkbox' && (
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', marginTop: 2 }}>
-        <input 
-          type="checkbox" 
-          checked={value} 
-          onChange={e => { e.preventDefault(); onChange(e.target.checked); }} 
+          <input 
+            type="checkbox" 
+            checked={value} 
+            onChange={handleChange}
             style={{
               width: 20,
               height: 20,
@@ -208,13 +311,13 @@ const ParameterControl = ({
               outline: 'none',
               transition: 'box-shadow 0.2s',
             }}
-        />
+          />
         </label>
       )}
       {type === 'select' && (
         <select 
           value={value} 
-          onChange={e => { e.preventDefault(); onChange(e.target.value); }} 
+          onChange={handleChange}
           style={{
             width: '100%',
             padding: '7px 10px',
@@ -242,7 +345,7 @@ const ParameterControl = ({
         <input 
           type="color" 
           value={value} 
-          onChange={e => { e.preventDefault(); onChange(e.target.value); }} 
+          onChange={handleChange}
           style={{
             width: 40,
             height: 32,
@@ -261,7 +364,7 @@ const ParameterControl = ({
         <input
           type="text"
           value={value}
-          onChange={e => { e.preventDefault(); onChange(e.target.value); }}
+          onChange={handleChange}
           style={{
             width: '100%',
             padding: '7px 10px',
@@ -280,7 +383,7 @@ const ParameterControl = ({
       )}
     </div>
   );
-};
+});
 
 ParameterControl.propTypes = {
   label: PropTypes.string.isRequired,
@@ -302,5 +405,7 @@ ParameterControl.propTypes = {
   step: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
   description: PropTypes.string
 };
+
+ParameterControl.displayName = 'ParameterControl';
 
 export default ParameterControl; 
