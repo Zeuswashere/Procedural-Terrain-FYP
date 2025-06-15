@@ -1,6 +1,6 @@
 /**
- * ErosionSimulator: Hydraulic erosion simulation for heightfields.
- * Supports batch updates and bilinear mass transfer for smooth results.
+ * ErosionSimulator: Enhanced hydraulic erosion simulation for heightfields.
+ * Supports multi-scale erosion, sediment size distribution, and flow accumulation.
  */
 export default class ErosionSimulator {
   /**
@@ -13,18 +13,145 @@ export default class ErosionSimulator {
     this.width = width;
     this.height = height;
     this.heightMap = new Float32Array(heightMap);
+    
+    // Initialize permutation table for noise
+    this._p = new Array(512);
+    const permutation = [
+      151,160,137,91,90,15,131,13,201,95,96,53,194,233,7,225,140,36,103,30,69,142,8,99,37,240,21,10,23,
+      190,6,148,247,120,234,75,0,26,197,62,94,252,219,203,117,35,11,32,57,177,33,88,237,149,56,87,174,20,125,136,171,168,
+      68,175,74,165,71,134,139,48,27,166,77,146,158,231,83,111,229,122,60,211,133,230,220,105,92,41,55,46,245,40,244,
+      102,143,54,65,25,63,161,1,216,80,73,209,76,132,187,208,89,18,169,200,196,135,130,116,188,159,86,164,100,109,198,173,186,
+      3,64,52,217,226,250,124,123,5,202,38,147,118,126,255,82,85,212,207,206,59,227,47,16,58,17,182,189,28,42,
+      223,183,170,213,119,248,152,2,44,154,163,70,221,153,101,155,167,43,172,9,129,22,39,253,19,98,108,110,79,113,224,232,178,185,
+      112,104,218,246,97,228,251,34,242,193,238,210,144,12,191,179,162,241,81,51,145,235,249,14,239,107,
+      49,192,214,31,181,199,106,157,184,84,204,176,115,121,50,45,127,4,150,254,138,236,205,93,222,114,67,29,24,72,243,141,128,195,78,66,215,61,156,180
+    ];
+    for (let i = 0; i < 256; i++) {
+      this._p[i] = permutation[i];
+      this._p[i + 256] = permutation[i];
+    }
+
     this.params = Object.assign({
-      inertia: 0.05,           // Droplet inertia [0..1]
-      friction: 0.02,          // Velocity loss per step
-      sedimentCapacityFactor: 4, // Multiplier on capacity
-      depositionRate: 0.3,     // How quickly sediment is deposited/eroded
-      evaporationRate: 0.01,   // Water evaporation rate per step
-      minVolume: 0.01,         // Volume below which droplet disappears
-      initialVolume: 1.0,      // Starting water volume of each droplet
-      initialSpeed: 1.0,       // Starting speed (not strictly needed)
-      maxDropletLifetime: 30,  // Max steps per droplet
-      slopeMapFactor: 0.001    // weight for slope influence
+      // Core parameters - Adjusted for finer detail
+      inertia: 0.01,           // Further reduced for more precise flow
+      friction: 0.005,         // Reduced for smoother movement
+      sedimentCapacityFactor: 1, // Reduced for finer deposits
+      depositionRate: 0.08,    // Reduced for even finer layers
+      evaporationRate: 0.002,  // Reduced for longer flow paths
+      minVolume: 0.001,        // Much smaller minimum volume
+      initialVolume: 0.2,      // Smaller initial volume
+      initialSpeed: 0.2,       // Lower initial speed
+      maxDropletLifetime: 120, // Longer lifetime for more detailed paths
+      
+      // Multi-scale parameters - More scales for finer detail
+      useMultiScale: true,
+      scales: [1.0, 0.5, 0.25, 0.125, 0.0625],
+      scaleWeights: [0.3, 0.25, 0.2, 0.15, 0.1],
+      
+      // Sediment size parameters - Finer grain sizes with enhanced distribution
+      useSedimentSizes: true,
+      sedimentSizes: {
+        veryFine: { size: 0.02, capacity: 1.0, angleOfRepose: 35 },
+        fine: { size: 0.05, capacity: 0.8, angleOfRepose: 32 },
+        medium: { size: 0.1, capacity: 0.6, angleOfRepose: 30 },
+        coarse: { size: 0.2, capacity: 0.4, angleOfRepose: 28 },
+        veryCoarse: { size: 0.4, capacity: 0.2, angleOfRepose: 25 }
+      },
+      
+      // Flow accumulation parameters - More sensitive
+      useFlowAccumulation: true,
+      flowAccumulationFactor: 0.05,
+      
+      // Temperature and viscosity parameters - More sensitive
+      useTemperature: true,
+      temperature: 20,
+      viscosityFactor: 0.01,
+      
+      // Micro-detail parameters
+      useMicroDetails: true,
+      microDetailScale: 0.01,
+      microDetailStrength: 0.1,
+
+      // Talus formation parameters
+      useTalusFormation: true,
+      talusAngleThreshold: 30, // Degrees
+      talusFormationRate: 0.15,
+      talusParticleSize: 0.1,
+      talusStabilityFactor: 0.8,
+      talusErosionRate: 0.05,
+      talusDepositionRate: 0.1,
+      talusMaxHeight: 0.5,
+      talusMinSlope: 25, // Degrees
+      talusMaxSlope: 45  // Degrees
     }, params);
+
+    // Initialize maps
+    if (this.params.useFlowAccumulation) {
+      this.flowMap = new Float32Array(width * height);
+    }
+    if (this.params.useMultiScale) {
+      this.microDetailMap = new Float32Array(width * height);
+    }
+    if (this.params.useMicroDetails) {
+      this.microDetailNoise = new Float32Array(width * height);
+      this._initializeMicroDetailNoise();
+    }
+    if (this.params.useTalusFormation) {
+      this.talusMap = new Float32Array(width * height);
+      this.slopeMap = new Float32Array(width * height);
+      this._computeSlopeMap();
+    }
+  }
+
+  /**
+   * Initialize micro-detail noise pattern
+   */
+  _initializeMicroDetailNoise() {
+    const { width, height } = this;
+    const scale = this.params.microDetailScale;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const nx = x * scale;
+        const ny = y * scale;
+        // Use multiple octaves of noise for more natural micro-details
+        let value = 0;
+        let amplitude = 1;
+        let frequency = 1;
+        for (let i = 0; i < 4; i++) {
+          value += this._noise2D(nx * frequency, ny * frequency) * amplitude;
+          amplitude *= 0.5;
+          frequency *= 2;
+        }
+        this.microDetailNoise[y * width + x] = value * this.params.microDetailStrength;
+      }
+    }
+  }
+
+  /**
+   * Simple 2D noise function
+   */
+  _noise2D(x, y) {
+    const X = Math.floor(x) & 255;
+    const Y = Math.floor(y) & 255;
+    x -= Math.floor(x);
+    y -= Math.floor(y);
+    const u = this._fade(x);
+    const v = this._fade(y);
+    const A = this._p[X] + Y;
+    const B = this._p[X + 1] + Y;
+    return this._lerp(v,
+      this._lerp(u, this._grad(this._p[A], x, y), this._grad(this._p[B], x - 1, y)),
+      this._lerp(u, this._grad(this._p[A + 1], x, y - 1), this._grad(this._p[B + 1], x - 1, y - 1))
+    );
+  }
+
+  _fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+  _lerp(t, a, b) { return a + t * (b - a); }
+  _grad(hash, x, y) {
+    const h = hash & 15;
+    const gradX = 1 + (h & 7);
+    const gradY = 1 + (h >> 4);
+    return ((h & 8) ? -gradX : gradX) * x + ((h & 8) ? -gradY : gradY) * y;
   }
 
   /**
@@ -43,7 +170,7 @@ export default class ErosionSimulator {
    */
   _createDroplet() {
     return {
-      x: Math.random() * (this.width - 2) + 1, // avoid edges
+      x: Math.random() * (this.width - 2) + 1,
       y: Math.random() * (this.height - 2) + 1,
       dx: 0,
       dy: 0,
@@ -51,102 +178,240 @@ export default class ErosionSimulator {
       water: this.params.initialVolume,
       sediment: 0,
       lifetime: 0,
-      alive: true
+      alive: true,
+      // Add sediment size distribution with finer grains
+      sedimentDistribution: this.params.useSedimentSizes ? 
+        this._calculateInitialSedimentDistribution() : null
     };
   }
 
   /**
-   * Step all droplets for a batch (progressive, continuous, float positions).
-   * @param {number} batchSize - Number of droplets to step this batch.
-   * @param {function(Float32Array):void} onStep - Callback after batch.
-   * @returns {boolean} - True if droplets remain, false if all finished.
+   * Calculate initial sediment size distribution for a droplet.
+   */
+  _calculateInitialSedimentDistribution() {
+    return {
+      veryFine: Math.random() * 0.3 + 0.4,  // Higher weight for very fine
+      fine: Math.random() * 0.2 + 0.2,
+      medium: Math.random() * 0.15 + 0.1,
+      coarse: Math.random() * 0.1 + 0.05,
+      veryCoarse: Math.random() * 0.05 + 0.02
+    };
+  }
+
+  /**
+   * Calculate viscosity based on temperature and water content.
+   */
+  _calculateViscosity(temperature, water) {
+    if (!this.params.useTemperature) return 1.0;
+    const baseViscosity = 1.0 / (1.0 + temperature * this.params.viscosityFactor);
+    return baseViscosity * (1.0 - water * 0.1);
+  }
+
+  /**
+   * Compute slope map for talus detection
+   */
+  _computeSlopeMap() {
+    const { width, height, heightMap } = this;
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 1; x < width - 1; x++) {
+        const idx = y * width + x;
+        const h = heightMap[idx];
+        
+        // Compute gradients in x and y directions
+        const dx = (heightMap[idx + 1] - heightMap[idx - 1]) / 2;
+        const dy = (heightMap[(y + 1) * width + x] - heightMap[(y - 1) * width + x]) / 2;
+        
+        // Compute slope angle in degrees
+        const slope = Math.atan(Math.sqrt(dx * dx + dy * dy)) * (180 / Math.PI);
+        this.slopeMap[idx] = slope;
+      }
+    }
+  }
+
+  /**
+   * Update talus formation based on slope and erosion
+   */
+  _updateTalusFormation(x, y, erosion, deposition) {
+    if (!this.params.useTalusFormation) return;
+    
+    const idx = Math.floor(y) * this.width + Math.floor(x);
+    const slope = this.slopeMap[idx];
+    
+    // Check if slope is within talus formation range
+    if (slope >= this.params.talusMinSlope && slope <= this.params.talusMaxSlope) {
+      const talusFactor = (slope - this.params.talusMinSlope) / 
+                         (this.params.talusMaxSlope - this.params.talusMinSlope);
+      
+      // Calculate talus formation based on erosion and deposition
+      const talusChange = (erosion * this.params.talusErosionRate - 
+                          deposition * this.params.talusDepositionRate) * 
+                          talusFactor * this.params.talusFormationRate;
+      
+      // Update talus map with stability factor
+      this.talusMap[idx] = Math.max(0, Math.min(
+        this.talusMap[idx] + talusChange,
+        this.params.talusMaxHeight
+      ));
+      
+      // Apply talus to heightmap
+      this.heightMap[idx] += this.talusMap[idx] * this.params.talusStabilityFactor;
+    }
+  }
+
+  /**
+   * Step all droplets for a batch with enhanced features.
    */
   stepDroplets(batchSize, onStep = null) {
     const { width, height, heightMap, params } = this;
     let activeCount = 0;
+    let totalErosion = 0;
+    let totalDeposition = 0;
+
     for (let i = 0; i < this.droplets.length && activeCount < batchSize; i++) {
       const d = this.droplets[i];
       if (!d.alive) continue;
       activeCount++;
-      for (let step = 0; step < 1; step++) { // 1 step per batch per droplet
+
+      for (let step = 0; step < 1; step++) {
         // Bilinear height and gradient
         const cellX = Math.floor(d.x);
         const cellY = Math.floor(d.y);
         const offX = d.x - cellX;
         const offY = d.y - cellY;
+        
         // Height at droplet position
         const h = this._bilinearInterp(heightMap, d.x, d.y);
+        
         // Gradient (central differences via bilinear)
         const grad = this._calcGradient(heightMap, d.x, d.y);
-        // Update velocity (inertia vs. downslope)
-        d.dx = d.dx * params.inertia - grad.gx * (1 - params.inertia);
-        d.dy = d.dy * params.inertia - grad.gy * (1 - params.inertia);
+        
+        // Calculate viscosity if enabled
+        const viscosity = this._calculateViscosity(params.temperature, d.water);
+        
+        // Update velocity with viscosity
+        d.dx = d.dx * params.inertia * viscosity - grad.gx * (1 - params.inertia);
+        d.dy = d.dy * params.inertia * viscosity - grad.gy * (1 - params.inertia);
+        
         // Normalize velocity
         const len = Math.sqrt(d.dx * d.dx + d.dy * d.dy);
         if (len !== 0) {
           d.dx /= len;
           d.dy /= len;
         }
+        
         // Move droplet
         d.x += d.dx;
         d.y += d.dy;
+        
         // Clamp to bounds
         if (d.x < 1 || d.x > width - 2 || d.y < 1 || d.y > height - 2) {
           d.alive = false;
           continue;
         }
+        
         // New height and delta
         const newH = this._bilinearInterp(heightMap, d.x, d.y);
         const deltaH = newH - h;
+        
         // Update speed (gravity, friction)
         d.speed = Math.sqrt(Math.max(0, d.speed * d.speed + deltaH * -9.81));
         d.speed *= (1 - params.friction);
-        // Base capacity
-        let capacity = Math.max(-deltaH, 0.01) * d.speed * d.water * params.sedimentCapacityFactor;
-        // // Factor in precomputed slope (if provided) to boost capacity on steeper slopes
-        // if (this.slopeMap) {
-        //   const idx2 = cellY * width + cellX;
-        //   const rawSlope = this.slopeMap[idx2] || 0;
-        //   const clampedSlope = Math.min(rawSlope, 1);
-        //   capacity *= 1 + clampedSlope * this.params.slopeMapFactor;
-        // }
-        // // Factor in flow accumulation (more erosion where water concentrates)
-        // if (this.flowMap) {
-        //   const idx2 = cellY * width + cellX;
-        //   const flowFactor = this.flowMap[idx2] || 0;
-        //   capacity *= 1 + flowFactor;
-        // }
-        // // Factor in curvature (encourage erosion in concave areas)
-        // if (this.curvatureMap) {
-        //   const idx2 = cellY * width + cellX;
-        //   const curv = this.curvatureMap[idx2] || 0;
-        //   capacity *= 1 + Math.abs(curv);
-        // }
-        // Erode or deposit
+        
+        // Calculate base capacity with more scales
+        let capacity = 0;
+        if (params.useMultiScale) {
+          for (let i = 0; i < params.scales.length; i++) {
+            const scale = params.scales[i];
+            const weight = params.scaleWeights[i];
+            const scaledCapacity = Math.max(-deltaH * scale, 0.001) * 
+                                 d.speed * d.water * 
+                                 params.sedimentCapacityFactor;
+            capacity += scaledCapacity * weight;
+          }
+        } else {
+          capacity = Math.max(-deltaH, 0.001) * d.speed * d.water * params.sedimentCapacityFactor;
+        }
+        
+        // Apply sediment size distribution with finer grains
+        if (params.useSedimentSizes && d.sedimentDistribution) {
+          let sizeAdjustedCapacity = 0;
+          for (const [type, { capacity: sizeCapacity }] of Object.entries(params.sedimentSizes)) {
+            sizeAdjustedCapacity += capacity * sizeCapacity * d.sedimentDistribution[type];
+          }
+          capacity = sizeAdjustedCapacity;
+        }
+        
+        // Apply flow accumulation with finer sensitivity
+        if (params.useFlowAccumulation) {
+          const idx = Math.floor(d.y) * width + Math.floor(d.x);
+          this.flowMap[idx] += d.water * d.speed * params.flowAccumulationFactor;
+          const flowFactor = this.flowMap[idx] / 200;
+          capacity *= (1 + flowFactor);
+        }
+        
+        // Enhanced erosion and deposition with talus formation
         if (d.sediment > capacity) {
-          // Deposit
           const deposit = (d.sediment - capacity) * params.depositionRate;
           this._bilinearAdd(heightMap, cellX, cellY, offX, offY, deposit);
+          totalDeposition += deposit;
+          
+          // Update talus formation for deposition
+          this._updateTalusFormation(d.x, d.y, 0, deposit);
+          
+          // Add micro-details to deposition
+          if (params.useMicroDetails) {
+            const microDeposit = deposit * 0.1;
+            this._bilinearAdd(this.microDetailMap, cellX, cellY, offX, offY, 
+              microDeposit * (1 + this.microDetailNoise[Math.floor(d.y) * width + Math.floor(d.x)]));
+          }
+          
           d.sediment -= deposit;
         } else {
-          // Erode
           const erode = Math.min((capacity - d.sediment) * params.depositionRate, newH);
           if (erode > 0) {
             this._bilinearAdd(heightMap, cellX, cellY, offX, offY, -erode);
+            totalErosion += erode;
+            
+            // Update talus formation for erosion
+            this._updateTalusFormation(d.x, d.y, erode, 0);
+            
+            // Add micro-details to erosion
+            if (params.useMicroDetails) {
+              const microErode = erode * 0.1;
+              this._bilinearAdd(this.microDetailMap, cellX, cellY, offX, offY, 
+                -microErode * (1 + this.microDetailNoise[Math.floor(d.y) * width + Math.floor(d.x)]));
+            }
+            
             d.sediment += erode;
           }
         }
+        
         // Evaporate
         d.water *= (1 - params.evaporationRate);
         d.lifetime++;
-        // Kill droplet if too little water, too slow, or too old
-        if (d.water < params.minVolume || d.lifetime > params.maxDropletLifetime || d.speed < 0.01) {
+        
+        // Kill droplet if conditions met
+        if (d.water < params.minVolume || 
+            d.lifetime > params.maxDropletLifetime || 
+            d.speed < 0.01) {
           d.alive = false;
         }
       }
     }
-    if (onStep) onStep(new Float32Array(heightMap));
-    // Return true if any droplets are still alive
+
+    // Update slope map periodically
+    if (this.params.useTalusFormation && Math.random() < 0.1) {
+      this._computeSlopeMap();
+    }
+
+    // Debug logging
+    if (totalErosion > 0 || totalDeposition > 0) {
+      console.log(`Erosion: ${totalErosion.toFixed(6)}, Deposition: ${totalDeposition.toFixed(6)}`);
+    }
+
+    // Create a new Float32Array with the updated heightMap
+    const updatedHeightMap = new Float32Array(heightMap);
+    if (onStep) onStep(updatedHeightMap);
     return this.droplets.some(d => d.alive);
   }
 
@@ -256,10 +521,21 @@ export default class ErosionSimulator {
   }
 
   /**
-   * Returns a clone of the current heightmap.
+   * Returns a clone of the current heightmap with micro-details if enabled.
    */
   cloneHeightMap() {
-    return new Float32Array(this.heightMap);
+    const result = new Float32Array(this.heightMap);
+    if (this.params.useMultiScale && this.microDetailMap) {
+      for (let i = 0; i < result.length; i++) {
+        result[i] += this.microDetailMap[i] * 0.1;
+      }
+    }
+    if (this.params.useMicroDetails && this.microDetailNoise) {
+      for (let i = 0; i < result.length; i++) {
+        result[i] += this.microDetailNoise[i];
+      }
+    }
+    return result;
   }
 
   /**
@@ -280,5 +556,25 @@ export default class ErosionSimulator {
     Math.random = function() {
       return (s = s * 16807 % 2147483647) / 2147483647;
     };
+  }
+
+  reset(heightMap) {
+    this.heightMap = new Float32Array(heightMap);
+    this.droplets = Array(this.droplets.length).fill().map(() => this._createDroplet());
+    if (this.params.useFlowAccumulation) {
+      this.flowMap = new Float32Array(this.width * this.height);
+    }
+    if (this.params.useMultiScale) {
+      this.microDetailMap = new Float32Array(this.width * this.height);
+    }
+    if (this.params.useMicroDetails) {
+      this.microDetailNoise = new Float32Array(this.width * this.height);
+      this._initializeMicroDetailNoise();
+    }
+    if (this.params.useTalusFormation) {
+      this.talusMap = new Float32Array(this.width * this.height);
+      this.slopeMap = new Float32Array(this.width * this.height);
+      this._computeSlopeMap();
+    }
   }
 } 

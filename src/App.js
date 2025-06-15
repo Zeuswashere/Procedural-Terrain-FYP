@@ -23,7 +23,7 @@ import TerrainWorkerService from './services/TerrainWorkerService';
 // Default parameters
 const defaultParams = {
   size: 3.5,
-  meshResolution: 512,
+  meshResolution: 4096, // Increased to maximum for finest possible detail
   
   // Multi-layered noise parameters
   amplitude: 2.5, // Height Range
@@ -87,7 +87,48 @@ const defaultParams = {
   albedoIntensity: 0.1,
 
   // Empty scatter layers by default
-  scatterLayers: []
+  scatterLayers: [],
+
+  // Enhanced erosion parameters
+  // Core parameters - Adjusted for finer detail
+  inertia: 0.01,           // Further reduced for more precise flow
+  friction: 0.005,         // Reduced for smoother movement
+  sedimentCapacityFactor: 1, // Reduced for finer deposits
+  depositionRate: 0.08,    // Reduced for even finer layers
+  evaporationRate: 0.002,  // Reduced for longer flow paths
+  minVolume: 0.001,        // Much smaller minimum volume
+  initialVolume: 0.2,      // Smaller initial volume
+  initialSpeed: 0.2,       // Lower initial speed
+  maxDropletLifetime: 120, // Longer lifetime for more detailed paths
+  
+  // Multi-scale parameters - More scales for finer detail
+  useMultiScale: true,
+  scales: [1.0, 0.5, 0.25, 0.125, 0.0625], // Added more scales
+  scaleWeights: [0.3, 0.25, 0.2, 0.15, 0.1], // Adjusted weights
+  
+  // Sediment size parameters - Finer grain sizes
+  useSedimentSizes: true,
+  sedimentSizes: {
+    veryFine: { size: 0.02, capacity: 1.0 },
+    fine: { size: 0.05, capacity: 0.8 },
+    medium: { size: 0.1, capacity: 0.6 },
+    coarse: { size: 0.2, capacity: 0.4 },
+    veryCoarse: { size: 0.4, capacity: 0.2 }
+  },
+  
+  // Flow accumulation parameters - More sensitive
+  useFlowAccumulation: true,
+  flowAccumulationFactor: 0.05, // Reduced for finer accumulation
+  
+  // Temperature and viscosity parameters - More sensitive
+  useTemperature: true,
+  temperature: 20,
+  viscosityFactor: 0.01, // Reduced for more sensitive viscosity changes
+  
+  // Micro-detail parameters
+  useMicroDetails: true,
+  microDetailScale: 0.01,
+  microDetailStrength: 0.1
 };
 
 // Placeholder components for Rock and Grass
@@ -255,31 +296,82 @@ function App() {
   const erosionDroplets = params.erosionDroplets || 100000;
   const erosionBatchSize = params.erosionBatchSize || 1000;
   const erosionParams = {
-    inertia: params.erosionInertia ?? 0.05,
-    friction: params.erosionFriction ?? 0.02,
-    sedimentCapacityFactor: params.erosionSedimentCapacity ?? 4,
-    depositionRate: params.erosionDepositionRate ?? 0.3,
-    evaporationRate: params.erosionEvaporationRate ?? 0.01,
-    minVolume: params.erosionMinVolume ?? 0.01,
-    initialVolume: params.erosionInitialVolume ?? 1.0,
-    initialSpeed: params.erosionInitialSpeed ?? 1.0,
-    maxDropletLifetime: params.erosionMaxDropletLifetime ?? 30
+    // Core parameters - Adjusted for finer detail
+    inertia: params.inertia ?? 0.01,           // Further reduced for more precise flow
+    friction: params.friction ?? 0.005,         // Reduced for smoother movement
+    sedimentCapacityFactor: params.sedimentCapacityFactor ?? 1, // Reduced for finer deposits
+    depositionRate: params.depositionRate ?? 0.08,    // Reduced for even finer layers
+    evaporationRate: params.evaporationRate ?? 0.002,  // Reduced for longer flow paths
+    minVolume: params.minVolume ?? 0.001,        // Much smaller minimum volume
+    initialVolume: params.initialVolume ?? 0.2,      // Smaller initial volume
+    initialSpeed: params.initialSpeed ?? 0.2,       // Lower initial speed
+    maxDropletLifetime: params.maxDropletLifetime ?? 120, // Longer lifetime for more detailed paths
+    
+    // Multi-scale parameters - More scales for finer detail
+    useMultiScale: params.useMultiScale ?? true,
+    scales: params.scales ?? [1.0, 0.5, 0.25, 0.125, 0.0625],
+    scaleWeights: params.scaleWeights ?? [0.3, 0.25, 0.2, 0.15, 0.1],
+    
+    // Sediment size parameters - Finer grain sizes
+    useSedimentSizes: params.useSedimentSizes ?? true,
+    sedimentSizes: params.sedimentSizes ?? {
+      veryFine: { size: 0.02, capacity: 1.0 },
+      fine: { size: 0.05, capacity: 0.8 },
+      medium: { size: 0.1, capacity: 0.6 },
+      coarse: { size: 0.2, capacity: 0.4 },
+      veryCoarse: { size: 0.4, capacity: 0.2 }
+    },
+    
+    // Flow accumulation parameters - More sensitive
+    useFlowAccumulation: params.useFlowAccumulation ?? true,
+    flowAccumulationFactor: params.flowAccumulationFactor ?? 0.05,
+    
+    // Temperature and viscosity parameters - More sensitive
+    useTemperature: params.useTemperature ?? true,
+    temperature: params.temperature ?? 20,
+    viscosityFactor: params.viscosityFactor ?? 0.01,
+    
+    // Micro-detail parameters
+    useMicroDetails: params.useMicroDetails ?? true,
+    microDetailScale: params.microDetailScale ?? 0.01,
+    microDetailStrength: params.microDetailStrength ?? 0.1
   };
+
   const handleStartErosion = useCallback(() => {
+    console.log('Starting erosion simulation...');
     const { width, height, original } = heightMapRef.current;
-    if (!original) return;
+    if (!original) {
+      console.error('No heightmap available');
+      return;
+    }
+    console.log('Initializing erosion worker with params:', erosionParams);
     const worker = new ErosionWorkerService();
     erosionWorkerRef.current = worker;
     setErosionRunning(true);
     setErosionProgress(0);
+    
     worker.init(width, height, original, erosionParams, erosionDroplets).then(() => {
-    function runBatch() {
+      console.log('Erosion worker initialized, starting simulation...');
+      function runBatch() {
         worker.step(erosionBatchSize).then(({ alive, heightMap }) => {
+          console.log('Erosion step completed, alive:', alive);
+          if (!heightMap || !(heightMap instanceof Float32Array)) {
+            console.error('Invalid heightMap received:', heightMap);
+            setErosionRunning(false);
+            return;
+          }
+
           let newMin = Infinity, newMax = -Infinity;
-          for (const v of heightMap) { if (v < newMin) newMin = v; if (v > newMax) newMax = v; }
+          for (let i = 0; i < heightMap.length; i++) {
+            const v = heightMap[i];
+            if (v < newMin) newMin = v;
+            if (v > newMax) newMax = v;
+          }
+
           heightMapRef.current.hm = heightMap;
           heightMapRef.current.minH = newMin;
           heightMapRef.current.maxH = newMax;
+
           const ctx = canvasRef.current.getContext('2d');
           const img2 = ctx.createImageData(width, height);
           for (let i = 0; i < width * height; i++) {
@@ -292,24 +384,45 @@ function App() {
           ctx.putImageData(img2, 0, 0);
           setErosionProgress((erosionDroplets - alive) / erosionDroplets);
           if (alive) setTimeout(runBatch, 0);
-          else setErosionRunning(false);
+          else {
+            console.log('Erosion simulation completed');
+            setErosionRunning(false);
+          }
+        }).catch(error => {
+          console.error('Error in erosion step:', error);
+          setErosionRunning(false);
         });
-    }
-    runBatch();
+      }
+      runBatch();
+    }).catch(error => {
+      console.error('Error initializing erosion worker:', error);
+      setErosionRunning(false);
     });
   }, [erosionBatchSize, erosionDroplets, erosionParams]);
+
   const handleStopErosion = useCallback(() => {
-    if (erosionWorkerRef.current) erosionWorkerRef.current.pause();
-    setErosionRunning(false);
+    console.log('Stopping erosion simulation...');
+    if (erosionWorkerRef.current) {
+      erosionWorkerRef.current.pause();
+      setErosionRunning(false);
+    }
   }, []);
+
   const handleResetErosion = useCallback(() => {
+    console.log('Resetting erosion simulation...');
     const orig = heightMapRef.current.original;
-    if (!orig) return;
+    if (!orig) {
+      console.error('No original heightmap available');
+      return;
+    }
     if (erosionWorkerRef.current) {
       erosionWorkerRef.current.reset(orig).then(() => {
         const { width, height } = heightMapRef.current;
         let minH2 = Infinity, maxH2 = -Infinity;
-        for (const v of orig) { if (v < minH2) minH2 = v; if (v > maxH2) maxH2 = v; }
+        for (const v of orig) { 
+          if (v < minH2) minH2 = v; 
+          if (v > maxH2) maxH2 = v; 
+        }
         heightMapRef.current.hm = new Float32Array(orig);
         heightMapRef.current.minH = minH2;
         heightMapRef.current.maxH = maxH2;
@@ -325,6 +438,9 @@ function App() {
         ctx.putImageData(img3, 0, 0);
         setErosionRunning(false);
         setErosionProgress(undefined);
+        console.log('Erosion simulation reset complete');
+      }).catch(error => {
+        console.error('Error resetting erosion:', error);
       });
     }
   }, []);

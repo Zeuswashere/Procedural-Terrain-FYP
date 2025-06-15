@@ -361,6 +361,75 @@ const SettingsPanel = React.memo(({ params, onParamChange, onReset }) => {
             )}
           </div>
         </CollapsibleSection>
+        <CollapsibleSection title="Talus Formation">
+          <ParameterControl 
+            label="Enable Talus Formation" 
+            type="checkbox" 
+            value={params.useTalusFormation ?? true} 
+            onChange={v => handleParamChange('useTalusFormation', v)} 
+            description="Enable talus formation for more realistic slopes." 
+          />
+          <ParameterControl 
+            label="Talus Formation Rate" 
+            type="range" 
+            min={0.01} 
+            max={0.5} 
+            step={0.01} 
+            value={params.talusFormationRate ?? 0.15} 
+            onChange={v => handleParamChange('talusFormationRate', +v)} 
+            description="Rate at which talus forms on steep slopes." 
+          />
+          <ParameterControl 
+            label="Talus Particle Size" 
+            type="range" 
+            min={0.01} 
+            max={0.5} 
+            step={0.01} 
+            value={params.talusParticleSize ?? 0.1} 
+            onChange={v => handleParamChange('talusParticleSize', +v)} 
+            description="Size of talus particles." 
+          />
+          <ParameterControl 
+            label="Talus Stability" 
+            type="range" 
+            min={0.1} 
+            max={1.0} 
+            step={0.05} 
+            value={params.talusStabilityFactor ?? 0.8} 
+            onChange={v => handleParamChange('talusStabilityFactor', +v)} 
+            description="Stability factor for talus formation." 
+          />
+          <ParameterControl 
+            label="Min Slope Angle" 
+            type="range" 
+            min={15} 
+            max={35} 
+            step={1} 
+            value={params.talusMinSlope ?? 25} 
+            onChange={v => handleParamChange('talusMinSlope', +v)} 
+            description="Minimum slope angle for talus formation (degrees)." 
+          />
+          <ParameterControl 
+            label="Max Slope Angle" 
+            type="range" 
+            min={35} 
+            max={60} 
+            step={1} 
+            value={params.talusMaxSlope ?? 45} 
+            onChange={v => handleParamChange('talusMaxSlope', +v)} 
+            description="Maximum slope angle for talus formation (degrees)." 
+          />
+          <ParameterControl 
+            label="Max Talus Height" 
+            type="range" 
+            min={0.1} 
+            max={2.0} 
+            step={0.1} 
+            value={params.talusMaxHeight ?? 0.5} 
+            onChange={v => handleParamChange('talusMaxHeight', +v)} 
+            description="Maximum height of talus deposits." 
+          />
+        </CollapsibleSection>
       </div>
     </div>
   );

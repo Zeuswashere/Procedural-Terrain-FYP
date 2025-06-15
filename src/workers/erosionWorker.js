@@ -3,47 +3,75 @@ import { computeSlopeMap, computeCurvatureMap, computeFlowMap } from '../service
 
 let simulator = null;
 
-self.onmessage = (e) => {
-  const { action, payload } = e.data;
-  switch(action) {
-    case 'init': {
-      const { width, height, heightMap, params, numDroplets } = payload;
-      // Compute slope, curvature, and flow maps using universal service
-      const slopeMap = computeSlopeMap(heightMap, width, height, params.size, params.size);
-      const curvatureMap = computeCurvatureMap(heightMap, width, height, params.size, params.size);
-      const flowMap = computeFlowMap(heightMap, width, height);
-      simulator = new ErosionSimulator(width, height, heightMap, params);
-      simulator.slopeMap = slopeMap;
-      simulator.curvatureMap = curvatureMap;
-      simulator.flowMap = flowMap;
-      simulator.start(numDroplets);
-      self.postMessage({ type: 'initialized' });
+self.onmessage = async function(e) {
+  const { type, payload } = e.data;
+
+  switch (type) {
+    case 'init':
+      try {
+        const { width, height, heightMap, params, numDroplets } = payload;
+        simulator = new ErosionSimulator(width, height, heightMap, params);
+        simulator.droplets = Array(numDroplets).fill().map(() => simulator._createDroplet());
+        self.postMessage({ type: 'init', success: true });
+      } catch (error) {
+        self.postMessage({ type: 'init', success: false, error: error.message });
+      }
       break;
-    }
-    case 'step': {
-      const { batchSize } = payload;
-      const alive = simulator.stepDroplets(batchSize);
-      const heightClone = simulator.cloneHeightMap();
-      self.postMessage({ type: 'stepped', alive, heightMap: heightClone }, [heightClone.buffer]);
+
+    case 'step':
+      if (!simulator) {
+        self.postMessage({ type: 'error', message: 'Simulator not initialized' });
+        return;
+      }
+      try {
+        const { batchSize } = payload;
+        const heightMap = new Float32Array(simulator.heightMap);
+        const alive = simulator.stepDroplets(batchSize, (updatedHeightMap) => {
+          self.postMessage({ 
+            type: 'progress', 
+            heightMap: updatedHeightMap 
+          }, [updatedHeightMap.buffer]);
+        });
+        self.postMessage({ 
+          type: 'step', 
+          alive,
+          heightMap 
+        }, [heightMap.buffer]);
+      } catch (error) {
+        self.postMessage({ type: 'error', message: error.message });
+      }
       break;
-    }
-    case 'pause': {
+
+    case 'pause':
+      if (!simulator) {
+        self.postMessage({ type: 'error', message: 'Simulator not initialized' });
+        return;
+      }
       simulator.pause();
-      self.postMessage({ type: 'paused' });
+      self.postMessage({ type: 'pause' });
       break;
-    }
-    case 'resume': {
+
+    case 'resume':
+      if (!simulator) {
+        self.postMessage({ type: 'error', message: 'Simulator not initialized' });
+        return;
+      }
       simulator.resume();
-      self.postMessage({ type: 'resumed' });
+      self.postMessage({ type: 'resume' });
       break;
-    }
-    case 'reset': {
-      const { initialHeightMap } = payload;
-      simulator.resetHeightMap(initialHeightMap);
-      self.postMessage({ type: 'reset' });
+
+    case 'reset':
+      if (!simulator) {
+        self.postMessage({ type: 'error', message: 'Simulator not initialized' });
+        return;
+      }
+      try {
+        const { heightMap } = payload;
+        simulator.reset(heightMap);
+        self.postMessage({ type: 'reset' });
+      } catch (error) {
+        self.postMessage({ type: 'error', message: error.message });
+      }
       break;
-    }
-    default:
-      console.warn('ErosionWorker: Unknown action', action);
   }
 }; 
