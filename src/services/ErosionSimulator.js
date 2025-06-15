@@ -14,6 +14,9 @@ export default class ErosionSimulator {
     this.height = height;
     this.heightMap = new Float32Array(heightMap);
     
+    // Calculate resolution factor (normalized to 500x500 as baseline)
+    const resolutionFactor = Math.sqrt((width * height) / (500 * 500));
+    
     // Initialize permutation table for noise
     this._p = new Array(512);
     const permutation = [
@@ -31,59 +34,62 @@ export default class ErosionSimulator {
       this._p[i + 256] = permutation[i];
     }
 
-    this.params = Object.assign({
-      // Core parameters - Adjusted for finer detail
-      inertia: 0.01,           // Further reduced for more precise flow
-      friction: 0.005,         // Reduced for smoother movement
-      sedimentCapacityFactor: 1, // Reduced for finer deposits
-      depositionRate: 0.08,    // Reduced for even finer layers
-      evaporationRate: 0.002,  // Reduced for longer flow paths
-      minVolume: 0.001,        // Much smaller minimum volume
-      initialVolume: 0.2,      // Smaller initial volume
-      initialSpeed: 0.2,       // Lower initial speed
-      maxDropletLifetime: 120, // Longer lifetime for more detailed paths
+    // Scale parameters based on resolution
+    const scaledParams = {
+      // Core parameters - Scaled for resolution
+      inertia: 0.01 * Math.pow(resolutionFactor, -0.5),           // Reduced for higher resolutions
+      friction: 0.005 * Math.pow(resolutionFactor, -0.5),         // Reduced for higher resolutions
+      sedimentCapacityFactor: 1.0 * resolutionFactor,            // Increased for higher resolutions
+      depositionRate: 0.08 * resolutionFactor,                   // Increased for higher resolutions
+      evaporationRate: 0.002 * Math.pow(resolutionFactor, -0.5),  // Reduced for higher resolutions
+      minVolume: 0.001 * Math.pow(resolutionFactor, -1),         // Reduced for higher resolutions
+      initialVolume: 0.2 * resolutionFactor,                     // Increased for higher resolutions
+      initialSpeed: 0.2 * Math.sqrt(resolutionFactor),           // Increased for higher resolutions
+      maxDropletLifetime: Math.floor(120 * Math.sqrt(resolutionFactor)), // Increased for higher resolutions
       
-      // Multi-scale parameters - More scales for finer detail
+      // Multi-scale parameters - Adjusted for resolution
       useMultiScale: true,
-      scales: [1.0, 0.5, 0.25, 0.125, 0.0625],
+      scales: [1.0, 0.5, 0.25, 0.125, 0.0625].map(s => s * resolutionFactor),
       scaleWeights: [0.3, 0.25, 0.2, 0.15, 0.1],
       
-      // Sediment size parameters - Finer grain sizes with enhanced distribution
+      // Sediment size parameters - Scaled for resolution
       useSedimentSizes: true,
       sedimentSizes: {
-        veryFine: { size: 0.02, capacity: 1.0, angleOfRepose: 35 },
-        fine: { size: 0.05, capacity: 0.8, angleOfRepose: 32 },
-        medium: { size: 0.1, capacity: 0.6, angleOfRepose: 30 },
-        coarse: { size: 0.2, capacity: 0.4, angleOfRepose: 28 },
-        veryCoarse: { size: 0.4, capacity: 0.2, angleOfRepose: 25 }
+        veryFine: { size: 0.02 * resolutionFactor, capacity: 1.0, angleOfRepose: 35 },
+        fine: { size: 0.05 * resolutionFactor, capacity: 0.8, angleOfRepose: 32 },
+        medium: { size: 0.1 * resolutionFactor, capacity: 0.6, angleOfRepose: 30 },
+        coarse: { size: 0.2 * resolutionFactor, capacity: 0.4, angleOfRepose: 28 },
+        veryCoarse: { size: 0.4 * resolutionFactor, capacity: 0.2, angleOfRepose: 25 }
       },
       
-      // Flow accumulation parameters - More sensitive
+      // Flow accumulation parameters - Scaled for resolution
       useFlowAccumulation: true,
-      flowAccumulationFactor: 0.05,
+      flowAccumulationFactor: 0.05 * resolutionFactor,
       
-      // Temperature and viscosity parameters - More sensitive
+      // Temperature and viscosity parameters
       useTemperature: true,
       temperature: 20,
-      viscosityFactor: 0.01,
+      viscosityFactor: 0.01 * Math.pow(resolutionFactor, -0.5),
       
-      // Micro-detail parameters
+      // Micro-detail parameters - Scaled for resolution
       useMicroDetails: true,
-      microDetailScale: 0.01,
-      microDetailStrength: 0.1,
+      microDetailScale: 0.01 * resolutionFactor,
+      microDetailStrength: 0.1 * resolutionFactor,
 
-      // Talus formation parameters
+      // Talus formation parameters - Scaled for resolution
       useTalusFormation: true,
-      talusAngleThreshold: 30, // Degrees
-      talusFormationRate: 0.15,
-      talusParticleSize: 0.1,
+      talusAngleThreshold: 30,
+      talusFormationRate: 0.15 * resolutionFactor,
+      talusParticleSize: 0.1 * resolutionFactor,
       talusStabilityFactor: 0.8,
-      talusErosionRate: 0.05,
-      talusDepositionRate: 0.1,
-      talusMaxHeight: 0.5,
-      talusMinSlope: 25, // Degrees
-      talusMaxSlope: 45  // Degrees
-    }, params);
+      talusErosionRate: 0.05 * resolutionFactor,
+      talusDepositionRate: 0.1 * resolutionFactor,
+      talusMaxHeight: 0.5 * resolutionFactor,
+      talusMinSlope: 25,
+      talusMaxSlope: 45
+    };
+
+    this.params = Object.assign(scaledParams, params);
 
     // Initialize maps
     if (this.params.useFlowAccumulation) {
@@ -267,12 +273,20 @@ export default class ErosionSimulator {
     let totalErosion = 0;
     let totalDeposition = 0;
 
+    // Calculate resolution-independent scaling factor with boost for high resolutions
+    const resolutionScale = Math.sqrt((width * height) / (500 * 500));
+    // Significantly increase erosion effect at higher resolutions
+    const erosionScale = Math.pow(1.0 / resolutionScale, 0.5) * Math.min(resolutionScale, 3.0);
+    
+    // Increase number of droplets for higher resolutions
+    const dropletMultiplier = Math.min(resolutionScale, 2.0);
+
     for (let i = 0; i < this.droplets.length && activeCount < batchSize; i++) {
       const d = this.droplets[i];
       if (!d.alive) continue;
       activeCount++;
 
-      for (let step = 0; step < 1; step++) {
+      for (let step = 0; step < dropletMultiplier; step++) {
         // Bilinear height and gradient
         const cellX = Math.floor(d.x);
         const cellY = Math.floor(d.y);
@@ -288,9 +302,9 @@ export default class ErosionSimulator {
         // Calculate viscosity if enabled
         const viscosity = this._calculateViscosity(params.temperature, d.water);
         
-        // Update velocity with viscosity
-        d.dx = d.dx * params.inertia * viscosity - grad.gx * (1 - params.inertia);
-        d.dy = d.dy * params.inertia * viscosity - grad.gy * (1 - params.inertia);
+        // Update velocity with viscosity and increased effect at high resolutions
+        d.dx = d.dx * params.inertia * viscosity - grad.gx * (1 - params.inertia) * erosionScale;
+        d.dy = d.dy * params.inertia * viscosity - grad.gy * (1 - params.inertia) * erosionScale;
         
         // Normalize velocity
         const len = Math.sqrt(d.dx * d.dx + d.dy * d.dy);
@@ -299,9 +313,9 @@ export default class ErosionSimulator {
           d.dy /= len;
         }
         
-        // Move droplet
-        d.x += d.dx;
-        d.y += d.dy;
+        // Move droplet with increased step size at high resolutions
+        d.x += d.dx * erosionScale;
+        d.y += d.dy * erosionScale;
         
         // Clamp to bounds
         if (d.x < 1 || d.x > width - 2 || d.y < 1 || d.y > height - 2) {
@@ -313,11 +327,11 @@ export default class ErosionSimulator {
         const newH = this._bilinearInterp(heightMap, d.x, d.y);
         const deltaH = newH - h;
         
-        // Update speed (gravity, friction)
-        d.speed = Math.sqrt(Math.max(0, d.speed * d.speed + deltaH * -9.81));
+        // Update speed with increased effect at high resolutions
+        d.speed = Math.sqrt(Math.max(0, d.speed * d.speed + deltaH * -9.81 * erosionScale));
         d.speed *= (1 - params.friction);
         
-        // Calculate base capacity with more scales
+        // Calculate base capacity with enhanced resolution scaling
         let capacity = 0;
         if (params.useMultiScale) {
           for (let i = 0; i < params.scales.length; i++) {
@@ -325,14 +339,17 @@ export default class ErosionSimulator {
             const weight = params.scaleWeights[i];
             const scaledCapacity = Math.max(-deltaH * scale, 0.001) * 
                                  d.speed * d.water * 
-                                 params.sedimentCapacityFactor;
+                                 params.sedimentCapacityFactor * 
+                                 Math.pow(erosionScale, 1.5); // Increased effect
             capacity += scaledCapacity * weight;
           }
         } else {
-          capacity = Math.max(-deltaH, 0.001) * d.speed * d.water * params.sedimentCapacityFactor;
+          capacity = Math.max(-deltaH, 0.001) * d.speed * d.water * 
+                    params.sedimentCapacityFactor * 
+                    Math.pow(erosionScale, 1.5); // Increased effect
         }
         
-        // Apply sediment size distribution with finer grains
+        // Apply sediment size distribution with enhanced scaling
         if (params.useSedimentSizes && d.sedimentDistribution) {
           let sizeAdjustedCapacity = 0;
           for (const [type, { capacity: sizeCapacity }] of Object.entries(params.sedimentSizes)) {
@@ -341,17 +358,18 @@ export default class ErosionSimulator {
           capacity = sizeAdjustedCapacity;
         }
         
-        // Apply flow accumulation with finer sensitivity
+        // Apply flow accumulation with enhanced effect
         if (params.useFlowAccumulation) {
           const idx = Math.floor(d.y) * width + Math.floor(d.x);
-          this.flowMap[idx] += d.water * d.speed * params.flowAccumulationFactor;
+          this.flowMap[idx] += d.water * d.speed * params.flowAccumulationFactor * erosionScale;
           const flowFactor = this.flowMap[idx] / 200;
-          capacity *= (1 + flowFactor);
+          capacity *= (1 + flowFactor * erosionScale);
         }
         
-        // Enhanced erosion and deposition with talus formation
+        // Enhanced erosion and deposition with increased effect
         if (d.sediment > capacity) {
-          const deposit = (d.sediment - capacity) * params.depositionRate;
+          const deposit = (d.sediment - capacity) * params.depositionRate * 
+                         Math.pow(erosionScale, 1.5); // Increased effect
           this._bilinearAdd(heightMap, cellX, cellY, offX, offY, deposit);
           totalDeposition += deposit;
           
@@ -360,14 +378,15 @@ export default class ErosionSimulator {
           
           // Add micro-details to deposition
           if (params.useMicroDetails) {
-            const microDeposit = deposit * 0.1;
+            const microDeposit = deposit * 0.1 * erosionScale;
             this._bilinearAdd(this.microDetailMap, cellX, cellY, offX, offY, 
               microDeposit * (1 + this.microDetailNoise[Math.floor(d.y) * width + Math.floor(d.x)]));
           }
           
           d.sediment -= deposit;
         } else {
-          const erode = Math.min((capacity - d.sediment) * params.depositionRate, newH);
+          const erode = Math.min((capacity - d.sediment) * params.depositionRate * 
+                                Math.pow(erosionScale, 1.5), newH); // Increased effect
           if (erode > 0) {
             this._bilinearAdd(heightMap, cellX, cellY, offX, offY, -erode);
             totalErosion += erode;
@@ -377,7 +396,7 @@ export default class ErosionSimulator {
             
             // Add micro-details to erosion
             if (params.useMicroDetails) {
-              const microErode = erode * 0.1;
+              const microErode = erode * 0.1 * erosionScale;
               this._bilinearAdd(this.microDetailMap, cellX, cellY, offX, offY, 
                 -microErode * (1 + this.microDetailNoise[Math.floor(d.y) * width + Math.floor(d.x)]));
             }
@@ -386,8 +405,8 @@ export default class ErosionSimulator {
           }
         }
         
-        // Evaporate
-        d.water *= (1 - params.evaporationRate);
+        // Evaporate with adjusted rate for high resolutions
+        d.water *= (1 - params.evaporationRate * Math.pow(erosionScale, -0.5));
         d.lifetime++;
         
         // Kill droplet if conditions met
