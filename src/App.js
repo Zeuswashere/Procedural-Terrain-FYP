@@ -82,7 +82,7 @@ const defaultParams = {
   displacementMapUrl: '',
   textureScale: 20.0,
   normalMapStrength: 1.0,
-  displacementScale: 0.02,
+  displacementScale: 0.0,
   roughnessMultiplier: 1.0,
   albedoIntensity: 0.1,
 
@@ -626,7 +626,26 @@ function App() {
           {needsRefresh && !terrainRunning && show3DView && threeData && (
             <button
               onClick={() => { handleGenerate3D(); setNeedsRefresh(false); }}
-              style={{ position: 'absolute', top: 10, right: 10, zIndex: 10, padding: '6px', background: '#6ec1e4', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
+              style={{ 
+                position: 'absolute', 
+                top: '50%', 
+                left: '50%', 
+                transform: 'translate(-50%, -50%)', 
+                zIndex: 10, 
+                padding: '12px', 
+                background: '#6ec1e4', 
+                border: 'none', 
+                borderRadius: '8px', 
+                cursor: 'pointer',
+                fontSize: '24px',
+                width: '48px',
+                height: '48px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: '0 4px 8px rgba(0,0,0,0.2)',
+                transition: 'all 0.2s ease'
+              }}
               title="Refresh 3D"
             >↻</button>
           )}
